@@ -4,6 +4,9 @@ All notable changes to the `angular-cli` extension. The format follows [Keep a C
 
 ## [Unreleased]
 
+### Fixed
+- With Kelbo 2.48, where extension dialogs stay in their section, the generator dialog left open in the Angular section is no longer stopped by a core dialog closing, and typing in another extension's dialog no longer starts its preview.
+
 ## [1.1.2] - 2026-11-16
 
 ### Changed

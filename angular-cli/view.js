@@ -502,8 +502,11 @@ export default {
     $(ctx.root, 'filter').addEventListener('input', e => { filter = e.target.value; renderContent(); });
     // eventi del dialog del generatore (un solo ascoltatore: il corpo del modale è del core e resta)
     const modalBody = document.getElementById('modalBody');
+    // da Kelbo 2.48 il dialog di un'altra estensione può essere mostrato mentre il generatore è
+    // messo da parte: conta solo se quello visibile è il generatore
+    const generatorShown = () => !!dialog?.generator && !!document.getElementById('modal')?.classList.contains('ngc-wide');
     const onModal = e => {
-      if (!dialog?.generator) return;
+      if (!generatorShown()) return;
       if (e.type === 'change' && e.target.id === 'ngc_project') {
         // la cartella segue il progetto finché è quella predefinita
         const before = defaultFolder();
@@ -521,7 +524,7 @@ export default {
     };
     for (const type of ['input', 'change', 'keydown']) modalBody.addEventListener(type, onModal);
     const onModalClick = e => {
-      if (!dialog?.generator) return;
+      if (!generatorShown()) return;
       const item = e.target.closest('[data-folder]');
       if (item) { chooseFolder(item.dataset.folder); return; }
       if (e.target.closest('#ngc_folder_browse')) {
@@ -533,7 +536,11 @@ export default {
     };
     modalBody.addEventListener('click', onModalClick);
     // il dialog chiuso (✕, Annulla, Esc) ferma le anteprime
-    const onModalClose = e => { if (!e.detail.open && dialog) { clearTimeout(dialog.timer); dialog = null; } };
+    // (Kelbo ≥ 2.48: solo i propri, non quelli del core o di altre estensioni che si chiudono)
+    const onModalClose = e => {
+      if (e.detail.ext !== undefined && e.detail.ext !== ctx.code) return;
+      if (!e.detail.open && dialog) { clearTimeout(dialog.timer); dialog = null; }
+    };
     document.addEventListener('ui:modal', onModalClose);
 
     ctx.bus.on('core:projects-changed', async () => { await loadProjects(); renderProjects(); renderContent(); });
