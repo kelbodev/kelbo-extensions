@@ -7,8 +7,8 @@
   "version": "1.4.0",
   "kelbo": "^2.26",
   "description": {
-    "it": "Script delle cartelle bin, scripts, tools… dei progetti (JavaScript, TypeScript, shell, PowerShell) avviati come processi tracciati, con l'output nel pannello in basso",
-    "en": "Scripts in the projects' bin, scripts, tools… folders (JavaScript, TypeScript, shell, PowerShell) run as tracked processes, with their output in the bottom panel"
+    "it": "Script delle cartelle bin, scripts, tools… dei progetti (JavaScript, TypeScript, shell, fish, PowerShell) avviati come processi tracciati, con l'output nel pannello in basso",
+    "en": "Scripts in the projects' bin, scripts, tools… folders (JavaScript, TypeScript, shell, fish, PowerShell) run as tracked processes, with their output in the bottom panel"
   },
   "color": "#3fb950",
   "icon": "scroll-text",
@@ -30,7 +30,11 @@
         "dev-scripts",
         "tools",
         "tasks",
-        ".scripts"
+        ".scripts",
+        "deploy",
+        "deployment",
+        "ops",
+        "ci"
       ],
       "detect": true
     }
@@ -41,7 +45,8 @@
     ]
   },
   "config": [
-    "scriptPrescripts"
+    "scriptPrescripts",
+    "scriptVariants"
   ],
   "export": [
     {
@@ -58,6 +63,20 @@
         "scriptPrescripts",
         "vault"
       ]
+    },
+    {
+      "id": "variants",
+      "label": {
+        "it": "Copie degli script",
+        "en": "Script copies"
+      },
+      "description": {
+        "it": "Script duplicati con nome e argomenti propri, per progetto",
+        "en": "Duplicated scripts with their own name and arguments, per project"
+      },
+      "sections": [
+        "scriptVariants"
+      ]
     }
   ],
   "backend": {
@@ -72,6 +91,21 @@
         "method": "PUT",
         "path": "/projects/:id/prescripts",
         "handler": "setPrescript"
+      },
+      {
+        "method": "POST",
+        "path": "/projects/:id/variants",
+        "handler": "createVariant"
+      },
+      {
+        "method": "PUT",
+        "path": "/projects/:id/variants/:vid",
+        "handler": "updateVariant"
+      },
+      {
+        "method": "DELETE",
+        "path": "/projects/:id/variants/:vid",
+        "handler": "deleteVariant"
       },
       {
         "method": "POST",
@@ -119,7 +153,7 @@
         "name": "list",
         "handler": "scripts",
         "readOnly": true,
-        "description": "List the scripts Kelbo finds in the projects' script folders (bin, scripts, tools…): id (path relative to the project), interpreter, whether it can run on this machine.",
+        "description": "List the scripts Kelbo finds in the projects' script folders (bin, scripts, tools…): id (path relative to the project), interpreter, whether it can run on this machine; the copies of scripts saved with their own name and arguments (variants).",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -144,7 +178,7 @@
         "name": "run",
         "handler": "run",
         "readOnly": false,
-        "description": "Run a script of a project (one listed by script_list) as a tracked background process, like the Run button of Kelbo. Returns the process id: read its output with script_output.",
+        "description": "Run a script of a project (one listed by script_list) as a tracked background process, like the Run button of Kelbo. Returns the process id: read its output with script_output. With variant (an id from script_list variants) the copy runs with its saved arguments, and script/args are ignored.",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -161,11 +195,14 @@
                 "type": "string"
               },
               "maxItems": 50
+            },
+            "variant": {
+              "type": "string",
+              "description": "Id of a script copy (variants of script_list)"
             }
           },
           "required": [
-            "project",
-            "script"
+            "project"
           ]
         }
       },

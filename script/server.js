@@ -15,7 +15,7 @@ const MAX_ARG_LEN = 1000;
 const WIN = process.platform === 'win32';
 
 // Cartelle cercate nella radice del progetto (le stesse del tratto "scripts" nel manifest)
-const FOLDERS = ['bin', 'script', 'scripts', 'local-scripts', 'local_scripts', 'dev-scripts', 'tools', 'tasks', '.scripts'];
+const FOLDERS = ['bin', 'script', 'scripts', 'local-scripts', 'local_scripts', 'dev-scripts', 'tools', 'tasks', '.scripts', 'deploy', 'deployment', 'ops', 'ci'];
 
 module.exports = function createScript(ctx) {
   const { hasCommand } = ctx.lib.system;
@@ -68,6 +68,8 @@ module.exports = function createScript(ctx) {
       return has('bash') ? { kind: 'shell', label: 'bash', cmd: 'bash', args: [] } : { kind: 'shell', label: 'bash', missing: 'bash' };
     }
     if (ext === '.zsh') return has('zsh') ? { kind: 'shell', label: 'zsh', cmd: 'zsh', args: [] } : { kind: 'shell', label: 'zsh', missing: 'zsh' };
+    // fish: carica anche config.fish (funzioni, nvm.fish, fnm…), come nel terminale
+    if (ext === '.fish') return has('fish') ? { kind: 'shell', label: 'fish', cmd: 'fish', args: [] } : { kind: 'shell', label: 'fish', missing: 'fish' };
     if (ext === '.ps1') {
       if (WIN) return { kind: 'powershell', label: 'powershell', cmd: 'powershell.exe', args: ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File'] };
       return has('pwsh') ? { kind: 'powershell', label: 'pwsh', cmd: 'pwsh', args: ['-NoProfile', '-File'] } : null;
@@ -116,7 +118,24 @@ module.exports = function createScript(ctx) {
         });
       }
     };
+    // radice del progetto, senza sottocartelle: solo script di shell (deploy.sh, setup.ps1…) e file
+    // eseguibili con "#!" (non i .js/.ts di configurazione: vite.config.ts, .eslintrc.js…)
+    let entries = [];
+    try { entries = fs.readdirSync(root, { withFileTypes: true }); } catch { /* cartella sparita */ }
+    entries.sort((a, b) => a.name.localeCompare(b.name));
+    for (const e of entries) {
+      if (found.length >= limit) break;
+      if (e.name.startsWith('.') || !isRootScript(root, e)) continue;
+      const full = path.join(root, e.name);
+      const r = runnerFor(full, root);
+      if (!r || (onlyAvailable && r.missing)) continue;
+      found.push({
+        id: e.name, name: e.name, folder: '.', kind: r.kind, runner: r.label,
+        available: !r.missing, ...(r.missing ? { missing: r.missing } : {}),
+      });
+    }
     for (const f of FOLDERS) {
+      if (found.length >= limit) break;
       const dir = path.join(root, f);
       let st;
       try { st = fs.statSync(dir); } catch { continue; }
@@ -126,6 +145,17 @@ module.exports = function createScript(ctx) {
       if (found.length >= limit) break;
     }
     return { folders, scripts: found };
+  }
+
+  // File della radice che vale come script: di shell per estensione, oppure eseguibile con "#!"
+  const SHELL_EXTS = WIN ? ['.sh', '.bash', '.zsh', '.fish', '.ps1', '.bat', '.cmd'] : ['.sh', '.bash', '.zsh', '.fish', '.ps1'];
+  function isRootScript(root, e) {
+    const full = path.join(root, e.name);
+    let st;
+    try { st = fs.statSync(full); } catch { return false; }
+    if (!st.isFile()) return false;
+    if (SHELL_EXTS.includes(path.extname(e.name).toLowerCase())) return true;
+    return !WIN && (st.mode & 0o111) !== 0 && !!shebang(full);
   }
 
   // Script richiesto: deve essere fra quelli trovati (niente percorsi arbitrari) e restare
@@ -190,7 +220,57 @@ module.exports = function createScript(ctx) {
     return has('bash') ? 'bash' : 'sh';
   }
 
+  // ---- copie degli script: lo stesso script con un nome proprio e argomenti fissi ----
+  // In config.json (sezione scriptVariants): { <progetto>: [{ id, script, label, args }] }, in chiaro
+  // (i segreti vanno nel prescript, cifrato)
+  const MAX_VARIANTS = 100, MAX_LABEL = 80;
+  const VARIANT_ID_RE = /^[a-z0-9]{8,32}$/;
+  const allVariants = () => ctx.config.get('scriptVariants') || {};
+  const variantsOf = projectId => allVariants()[projectId] || [];
+  const validLabel = l => typeof l === 'string' && l.trim().length > 0 && l.length <= MAX_LABEL && !/[\x00-\x1f]/.test(l);
+  const validArgs = a => Array.isArray(a) && a.length <= MAX_ARGS && a.every(x => typeof x === 'string' && x.length <= MAX_ARG_LEN && !x.includes('\0'));
+  function saveVariants(projectId, list) {
+    const rest = { ...allVariants() };
+    if (list.length) rest[projectId] = list; else delete rest[projectId];
+    ctx.config.set('scriptVariants', rest);
+  }
+  function variantOr404(projectId, id) {
+    const v = variantsOf(projectId).find(x => x.id === id);
+    if (!v) throw ctx.error(404, 'variant_not_found');
+    return v;
+  }
+  // { label, args } dal corpo della richiesta, validati
+  function variantFields(body) {
+    const label = typeof body?.label === 'string' ? body.label.trim() : body?.label;
+    if (!validLabel(label)) throw ctx.error(400, 'variant_label', { max: MAX_LABEL });
+    return { label, args: checkArgs(body?.args) };
+  }
+
   const config = {
+    scriptVariants: {
+      empty: {},
+      // import in aggiunta: per progetto si aggiungono le copie che non ci sono (per id)
+      merge(current = {}, incoming = {}) {
+        const out = { ...current };
+        for (const [projectId, list] of Object.entries(incoming || {})) {
+          const have = new Set((out[projectId] || []).map(v => v?.id));
+          out[projectId] = [...(out[projectId] || []), ...(Array.isArray(list) ? list : []).filter(v => !have.has(v?.id))];
+        }
+        return out;
+      },
+      validate(value) {
+        if (!value || typeof value !== 'object' || Array.isArray(value)) throw ctx.error.config('variants_invalid');
+        for (const [projectId, list] of Object.entries(value)) {
+          if (!ctx.lib.validate.KEY_RE.test(projectId) || !Array.isArray(list) || list.length > MAX_VARIANTS) throw ctx.error.config('variants_invalid');
+          const ids = new Set();
+          for (const v of list) {
+            if (!v || typeof v !== 'object' || !VARIANT_ID_RE.test(v.id || '') || ids.has(v.id) || typeof v.script !== 'string' || !v.script || v.script.length > 1024
+              || !validLabel(v.label) || !validArgs(v.args)) throw ctx.error.config('variants_invalid');
+            ids.add(v.id);
+          }
+        }
+      },
+    },
     scriptPrescripts: {
       empty: {},
       validate(value, cfg) {
@@ -258,10 +338,21 @@ module.exports = function createScript(ctx) {
     proc.on('error', err => { if (current()) { pd.running = false; log(pd, `\n[error: ${err.message}]`); } });
   }
 
+  // { script, args, variant? }: con variant, script e argomenti sono quelli salvati nella copia
+  function startFrom(p, body) {
+    if (body?.variant != null) {
+      const v = variantOr404(p.id, body.variant);
+      const pd = startScript(p, v.script, v.args);
+      pd.variant = v.id;
+      return pd;
+    }
+    return startScript(p, body?.script, checkArgs(body?.args));
+  }
+
   function startScript(p, script, args) {
     const pd = {
       id: crypto.randomUUID(), projectId: p.id, projectLabel: p.label,
-      script, args, runner: null, pid: null, process: null,
+      script, args, variant: null, runner: null, pid: null, process: null,
       startedAt: null, logs: [], seq: 0, running: false, exitCode: null,
     };
     spawnScript(pd, p); // prima: se lo script non è valido non resta un processo vuoto
@@ -282,7 +373,7 @@ module.exports = function createScript(ctx) {
 
   const publicProcess = pd => ({
     id: pd.id, projectId: pd.projectId, projectLabel: pd.projectLabel,
-    script: pd.script, args: pd.args, runner: pd.runner, prescript: !!pd.prescript, pid: pd.pid,
+    script: pd.script, args: pd.args, variant: pd.variant || null, runner: pd.runner, prescript: !!pd.prescript, pid: pd.pid,
     startedAt: pd.startedAt, running: pd.running, exitCode: pd.exitCode,
   });
 
@@ -314,7 +405,10 @@ module.exports = function createScript(ctx) {
 
     // Dati collegati a un progetto (pannello 📁 Progetti, prima di rimuoverlo)
     // (cifrati: se ne segnala solo la presenza)
-    projectLinks: project => (boxes()[project.id] ? [{ key: 'links.prescripts' }] : []),
+    projectLinks: project => [
+      ...(boxes()[project.id] ? [{ key: 'links.prescripts' }] : []),
+      ...(variantsOf(project.id).length ? [{ key: 'links.variants', params: { count: variantsOf(project.id).length } }] : []),
+    ],
 
     services: {
       // per l'estensione ports o altre: processi in esecuzione (pid = process group)
@@ -324,14 +418,14 @@ module.exports = function createScript(ctx) {
     mcp: {
       scripts({ project } = {}) {
         const list = project ? [projectOr404(project)] : ctx.projects.list({ traits: ['scripts'] });
-        return { projects: list.map(p => ({ id: p.id, label: p.label, path: p.path, ...discover(p) })) };
+        return { projects: list.map(p => ({ id: p.id, label: p.label, path: p.path, ...discover(p), variants: variantsOf(p.id) })) };
       },
       processes() {
         return { processes: [...processes.values()].map(publicProcess) };
       },
-      run({ project, script, args }) {
+      run({ project, script, args, variant }) {
         const p = projectOr404(project);
-        const pd = startScript(p, script, checkArgs(args));
+        const pd = startFrom(p, { script, args, variant });
         return { started: true, process: publicProcess(pd) };
       },
       stop({ process: id }) {
@@ -353,7 +447,36 @@ module.exports = function createScript(ctx) {
         // prescript solo con il vault sbloccato; bloccato: si sa solo che ci sono
         let prescripts = { all: null, scripts: {} }, prescriptsLocked = false;
         try { prescripts = readPrescripts(p.id); } catch (e) { if (e.status !== 423) throw e; prescripts = null; prescriptsLocked = true; }
-        res.json({ ...discover(p), platform: process.platform, prescripts, prescriptsLocked });
+        res.json({ ...discover(p), platform: process.platform, prescripts, prescriptsLocked, variants: variantsOf(p.id) });
+      },
+
+      // Copia di uno script { script, label, args? } → la copia creata
+      createVariant(req, res) {
+        const p = projectOr404(req.params.id);
+        const script = req.body?.script;
+        if (typeof script !== 'string' || !discover(p).scripts.some(x => x.id === script)) throw ctx.error(404, 'script_not_found', { script: String(script) });
+        const list = variantsOf(p.id);
+        if (list.length >= MAX_VARIANTS) throw ctx.error(400, 'variants_too_many', { max: MAX_VARIANTS });
+        const v = { id: crypto.randomBytes(6).toString('hex'), script, ...variantFields(req.body) };
+        // subito dopo le altre copie dello stesso script
+        const after = list.map(x => x.script).lastIndexOf(script);
+        const next = [...list];
+        next.splice(after === -1 ? next.length : after + 1, 0, v);
+        saveVariants(p.id, next);
+        res.json(v);
+      },
+      updateVariant(req, res) {
+        const p = projectOr404(req.params.id);
+        const v = variantOr404(p.id, req.params.vid);
+        const next = { ...v, ...variantFields(req.body) };
+        saveVariants(p.id, variantsOf(p.id).map(x => (x.id === v.id ? next : x)));
+        res.json(next);
+      },
+      deleteVariant(req, res) {
+        const p = projectOr404(req.params.id);
+        const v = variantOr404(p.id, req.params.vid);
+        saveVariants(p.id, variantsOf(p.id).filter(x => x.id !== v.id));
+        res.json({ ok: true });
       },
 
       // { script?, command }: prescript dello script (o del progetto senza script); vuoto lo toglie
@@ -373,7 +496,7 @@ module.exports = function createScript(ctx) {
 
       run(req, res) {
         const p = projectOr404(req.params.id);
-        const pd = startScript(p, req.body?.script, checkArgs(req.body?.args));
+        const pd = startFrom(p, req.body);
         res.json({ id: pd.id, pid: pd.pid });
       },
 

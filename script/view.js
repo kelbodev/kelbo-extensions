@@ -99,9 +99,44 @@ export default {
       return true;
     }
 
+    // Argomenti come si scrivono ('a b' tra virgolette): per il campo del dialog e la riga
+    const argsText = args => args.map(a => (!a || /[\s"'\\]/.test(a) ? `'${a.replace(/'/g, "'\\''")}'` : a)).join(' ');
+
+    // Copia di uno script: stesso file, nome e argomenti propri
+    function variantRow(v, s) {
+      const p = project();
+      const procs = processes.filter(pr => pr.projectId === p.id && pr.variant === v.id);
+      const live = procs.find(pr => pr.running);
+      const last = live || procs[procs.length - 1];
+      const disabled = s.available ? '' : `disabled title="${esc(t('missing', { command: s.missing }))}"`;
+      const pre = data.prescripts?.scripts?.[s.id] || data.prescripts?.all;
+      return `<div class="scr-row scr-variant ${live ? 'running' : ''} ${s.available ? '' : 'scr-unavailable'}">
+        ${live ? `<span class="proc-dot" title="${esc(t('runningPid', { pid: String(live.pid) }))}"></span>`
+          : last ? `<span class="proc-dot ${last.exitCode === 0 ? 'ok' : 'dead'}" title="${esc(t('exited', { code: String(last.exitCode) }))}"></span>` : '<span class="proc-dot none"></span>'}
+        <span class="scr-name" title="${esc(t('variant.of', { script: s.id }))}">${ctx.ui.icon('copy', { cls: 'scr-variant-icon' })} ${esc(v.label)}</span>
+        <span class="scr-runner scr-kind-${esc(s.kind)}">${esc(s.runner)}</span>
+        ${pre ? `<span class="scr-pre scr-pre-project" title="${esc(t('prescript.badgeTitle'))}">${ctx.ui.icon('terminal')} ${esc(t('prescript.badge'))}</span>` : ''}
+        <span class="scr-args" title="${esc(label(s.id, v.args))}">${esc(v.args.length ? argsText(v.args) : t('variant.noArgs'))}</span>
+        ${live ? `<span class="proc-uptime">${esc(formatUptime(live.startedAt))}</span>` : ''}
+        <div class="scr-actions">
+          ${last ? `<button class="btn btn-ghost btn-sm" onclick="Ext.script.logs(${js(last.id)})" title="${esc(t('output'))}"><i data-icon="scroll-text"></i></button>` : ''}
+          ${live ? `
+            <button class="btn btn-ghost btn-sm" onclick="Ext.script.restart(${js(live.id)})" title="${esc(t('restart'))}"><i data-icon="rotate-ccw"></i></button>
+            <button class="btn btn-disconnect btn-sm" onclick="Ext.script.stop(${js(live.id)})" title="${esc(t('stop'))}"><i data-icon="square"></i></button>
+          ` : `
+            <button class="btn btn-ghost btn-sm" onclick="Ext.script.editVariant(${js(v.id)})" title="${esc(t('variant.edit'))}"><i data-icon="pencil"></i></button>
+            <button class="btn btn-ghost btn-sm" onclick="Ext.script.duplicate(${js(s.id)},${js(v.id)})" title="${esc(t('variant.duplicate'))}"><i data-icon="copy"></i></button>
+            <button class="btn btn-ghost btn-sm" onclick="Ext.script.deleteVariant(${js(v.id)})" title="${esc(t('variant.delete'))}"><i data-icon="trash-2"></i></button>
+            <button class="btn btn-script btn-sm" onclick="Ext.script.runVariant(${js(v.id)})" ${disabled}><i data-icon="play"></i> ${esc(t('run'))}</button>
+            ${last ? `<button class="btn btn-ghost btn-sm" onclick="Ext.script.dismiss(${js(last.id)})" title="${esc(t('dismiss'))}"><i data-icon="x"></i></button>` : ''}
+          `}
+        </div>
+      </div>`;
+    }
+
     function row(s) {
       const p = project();
-      const procs = processes.filter(pr => pr.projectId === p.id && pr.script === s.id);
+      const procs = processes.filter(pr => pr.projectId === p.id && pr.script === s.id && !pr.variant);
       const live = procs.find(pr => pr.running);
       const last = live || procs[procs.length - 1];
       const disabled = s.available ? '' : `disabled title="${esc(t('missing', { command: s.missing }))}"`;
@@ -124,6 +159,7 @@ export default {
             <button class="btn btn-disconnect btn-sm" onclick="Ext.script.stop(${js(live.id)})" title="${esc(t('stop'))}"><i data-icon="square"></i></button>
           ` : `
             <button class="btn btn-ghost btn-sm" onclick="Ext.script.editPrescript(${js(s.id)})" title="${esc(t('prescript.edit'))}">${ctx.ui.icon('terminal')}</button>
+            <button class="btn btn-ghost btn-sm" onclick="Ext.script.duplicate(${js(s.id)})" title="${esc(t('variant.duplicate'))}"><i data-icon="copy"></i></button>
             <button class="btn btn-ghost btn-sm" onclick="Ext.script.askArgs(${js(s.id)})" ${disabled || `title="${esc(t('runWithArgs'))}"`}>${ctx.ui.icon('square-chevron-right')}</button>
             <button class="btn btn-script btn-sm" onclick="Ext.script.run(${js(s.id)})" ${disabled}><i data-icon="play"></i> ${esc(t('run'))}</button>
             ${last ? `<button class="btn btn-ghost btn-sm" onclick="Ext.script.dismiss(${js(last.id)})" title="${esc(t('dismiss'))}"><i data-icon="x"></i></button>` : ''}
@@ -137,14 +173,16 @@ export default {
       const el = $(ctx.root, 'content');
       if (!data) { ctx.ui.patch(el, `<p class="scr-muted">${esc(t('loading'))}</p>`); return; }
       const q = filter.trim().toLowerCase();
-      const shown = data.scripts.filter(s => !q || s.id.toLowerCase().includes(q));
+      const variants = data.variants || [];
+      const copiesOf = s => variants.filter(v => v.script === s.id && (!q || s.id.toLowerCase().includes(q) || v.label.toLowerCase().includes(q)));
+      const shown = data.scripts.filter(s => !q || s.id.toLowerCase().includes(q) || copiesOf(s).length);
       if (!data.scripts.length) { ctx.ui.patch(el, `<p class="scr-muted">${esc(t(data.folders.length ? 'noneInFolders' : 'noFolders', { folders: data.folders.join(', ') }))}</p>`); return; }
       if (!shown.length) { ctx.ui.patch(el, `<p class="scr-muted">${esc(t('noMatch'))}</p>`); return; }
       const groups = [...new Set(shown.map(s => s.folder))];
       ctx.ui.patch(el, groups.map(g => `
         <div class="scr-group">
           <div class="scr-group-title"><i data-icon="folder"></i> ${esc(g)}/ <span class="scr-count">${esc(fmt.number(shown.filter(s => s.folder === g).length))}</span></div>
-          ${shown.filter(s => s.folder === g).map(row).join('')}
+          ${shown.filter(s => s.folder === g).map(s => row(s) + copiesOf(s).map(v => variantRow(v, s)).join('')).join('')}
         </div>`).join(''));
     }
 
@@ -153,7 +191,8 @@ export default {
       const pd = processes.find(x => x.id === procId);
       closeStream?.();
       following = { procId };
-      output.open(pd ? `${pd.projectLabel} · ${label(pd.script, pd.args)}` : t('output'));
+      const copy = pd?.variant && data?.variants?.find(v => v.id === pd.variant);
+      output.open(pd ? `${pd.projectLabel} · ${copy ? `${copy.label} — ` : ''}${label(pd.script, pd.args)}` : t('output'));
       closeStream = ctx.api.events(`/processes/${encodeURIComponent(procId)}/stream`, ({ type, data: d }) => {
         if (type === 'exit') {
           const text = d?.removed ? t('stream.removed') : d?.ended ? t('stream.ended', { code: String(d.exitCode) }) : `[exit ${d?.exitCode}]`;
@@ -187,6 +226,23 @@ export default {
         if (await ctx.vault.ensure()) { const r = await fn(); await loadScripts(); renderContent(); return r; }
         return undefined;
       }
+    }
+
+    // Dialog di una copia: nome e argomenti (vuoti: lo script com'è, con un nome suo)
+    let variantEdit = null; // { id?, script }
+    function variantDialog({ id = null, script, label: name, args }) {
+      variantEdit = { id, script };
+      openModal(t(id ? 'variant.editTitle' : 'variant.newTitle', { script }), `
+        <div class="form-row"><label>${esc(t('variant.label'))}</label>
+          <input class="form-input" id="scr_var_label" maxlength="80" value="${esc(name)}"></div>
+        <div class="form-row"><label>${esc(t('variant.args'))}</label>
+          <input class="form-input scr-args-input" id="scr_var_args" value="${esc(argsText(args))}" placeholder="--env production"
+                 onkeydown="if(event.key==='Enter')Ext.script.saveVariant()"></div>
+        <p class="scr-muted">${esc(t('variant.hint'))}</p>`,
+        `<button class="btn btn-ghost" onclick="UI.closeModal()">${esc(t('core.action.cancel'))}</button>
+         <button class="btn btn-script" onclick="Ext.script.saveVariant()">${esc(t('core.action.save'))}</button>`);
+      const el = document.getElementById('scr_var_label');
+      el?.focus(); el?.select();
     }
 
     // ---- azioni (handler inline) ----
@@ -248,6 +304,54 @@ export default {
         } catch (e) { toast(e.message, 'error'); }
       },
       logs: procId => stream(procId),
+
+      // Copie: lo stesso script con un nome e argomenti propri (anche nessuno), salvate nella config
+      async runVariant(id) {
+        const p = project();
+        if (!p) return;
+        try {
+          const r = await withVault(() => ctx.api.post(`/projects/${encodeURIComponent(p.id)}/run`, { variant: id }));
+          if (!r) return;
+          await refreshAll();
+          stream(r.id);
+        } catch (e) { toast(e.message, 'error'); }
+      },
+      // copia di uno script, o di una copia (from: i suoi argomenti come punto di partenza)
+      duplicate(script, from = null) {
+        const src = from ? data?.variants?.find(v => v.id === from) : null;
+        const name = script.split('/').pop();
+        variantDialog({ script, label: src ? t('variant.copyName', { name: src.label }) : t('variant.copyName', { name }), args: src ? src.args : [] });
+      },
+      editVariant(id) {
+        const v = data?.variants?.find(x => x.id === id);
+        if (v) variantDialog({ id: v.id, script: v.script, label: v.label, args: v.args });
+      },
+      async saveVariant() {
+        const p = project();
+        if (!p || !variantEdit) return;
+        const label = document.getElementById('scr_var_label')?.value.trim() || '';
+        const args = splitArgs(document.getElementById('scr_var_args')?.value || '');
+        if (!label) { document.getElementById('scr_var_label')?.focus(); return; }
+        const base = `/projects/${encodeURIComponent(p.id)}/variants`;
+        try {
+          if (variantEdit.id) await ctx.api.put(`${base}/${encodeURIComponent(variantEdit.id)}`, { label, args });
+          else await ctx.api.post(base, { script: variantEdit.script, label, args });
+          variantEdit = null;
+          closeModal();
+          toast(t('variant.saved'), 'success');
+          await loadScripts(); renderContent();
+        } catch (e) { toast(e.message, 'error'); }
+      },
+      async deleteVariant(id) {
+        const p = project();
+        const v = data?.variants?.find(x => x.id === id);
+        if (!p || !v || !confirm(t('variant.confirmDelete', { name: v.label }))) return;
+        try {
+          await ctx.api.del(`/projects/${encodeURIComponent(p.id)}/variants/${encodeURIComponent(id)}`);
+          toast(t('variant.deleted'), 'success');
+          await loadScripts(); renderContent();
+        } catch (e) { toast(e.message, 'error'); }
+      },
 
       // Prescript: comando di shell prima dello script (script: id) o di tutti quelli del progetto
       async editPrescript(script = null) {

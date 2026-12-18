@@ -1,6 +1,6 @@
 {
   "sidebar.title": "Progetti",
-  "sidebar.none": "Nessun progetto con una cartella di script (bin, scripts, tools…).",
+  "sidebar.none": "Nessun progetto con una cartella di script (bin, scripts, tools, deploy…).",
   "empty": "Scegli un progetto nella sidebar",
   "filter": "Filtra gli script",
   "loading": "Ricerca degli script…",
@@ -55,5 +55,27 @@
   "prescript.badgeTitle": "Comandi di shell lanciati prima dello script (cifrati con la master password)",
   "prescript.lockedTitle": "Il progetto ha prescript cifrati: serve la master password per vederli e per avviare gli script",
   "errors.prescripts_unreadable": "Prescript del progetto non leggibili",
-  "errors.prescripts_without_vault": "Ci sono prescript cifrati ma manca il vault della master password"
+  "errors.prescripts_without_vault": "Ci sono prescript cifrati ma manca il vault della master password",
+  "variant.duplicate": "Duplica: stesso script con nome e argomenti propri",
+  "variant.newTitle": "Copia di {script}",
+  "variant.editTitle": "Modifica la copia di {script}",
+  "variant.label": "Nome",
+  "variant.args": "Argomenti (facoltativi)",
+  "variant.hint": "Separati da spazi; virgolette per gli argomenti con spazi. Passati allo script così come sono, senza shell. Salvati in chiaro nella configurazione: token e password vanno nel prescript, che è cifrato.",
+  "variant.copyName": "{name} (copia)",
+  "variant.of": "Copia di {script}",
+  "variant.noArgs": "senza argomenti",
+  "variant.edit": "Modifica nome e argomenti",
+  "variant.delete": "Elimina la copia",
+  "variant.confirmDelete": "Eliminare la copia \"{name}\"? Lo script non viene toccato.",
+  "variant.saved": "Copia salvata",
+  "variant.deleted": "Copia eliminata",
+  "links.variants": {
+    "one": "{count} copia di script",
+    "other": "{count} copie di script"
+  },
+  "errors.variant_not_found": "Copia dello script non trovata",
+  "errors.variant_label": "Nome della copia obbligatorio, al massimo {max} caratteri",
+  "errors.variants_too_many": "Al massimo {max} copie di script per progetto",
+  "errors.variants_invalid": "Sezione scriptVariants non valida: { <progetto>: [{ id, script, label, args }] }"
 }

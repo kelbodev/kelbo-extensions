@@ -38,3 +38,7 @@
 .scr-pre{font-family:var(--font);font-size:10px;padding:1px 7px;border-radius:10px;border:1px solid color-mix(in srgb,var(--ext-color, #3fb950) 45%,transparent);color:var(--ext-color, #3fb950);white-space:nowrap;cursor:help}
 .scr-pre-project{border-style:dashed;opacity:.8}
 .scr-pre-input{font-family:var(--font);font-size:12px;resize:vertical;width:100%}
+/* copie di uno script: sotto l'originale, rientrate */
+.scr-row.scr-variant{margin-inline-start:24px;border-style:dashed}
+.scr-variant .scr-name{flex-basis:196px}
+.scr-variant-icon{opacity:.7}

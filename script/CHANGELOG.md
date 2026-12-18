@@ -4,6 +4,12 @@ All notable changes to the `script` extension. The format follows [Keep a Change
 
 ## [Unreleased]
 
+### Added
+- **Script copies**: the ⧉ button of a script makes a copy with its own name and, if wanted, fixed arguments (e.g. *Publish dry run* = `deploy/publish-production.sh --dry-run`). Copies sit under their script, run with their arguments, can be edited, duplicated and deleted, and have their own status and output; the script's prescript applies to them too. They are saved in the configuration (section `scriptVariants`, in plain text — secrets belong in the encrypted prescript), with an export checkbox *Script copies*, and listed among the data linked to a project. MCP: `script_list` returns them as `variants`, `script_run` takes `variant`.
+- **fish scripts**: `.fish` files run with `fish` (which loads `config.fish`), shown disabled when fish is not installed.
+- **More script folders**: `deploy`, `deployment`, `ops`, `ci`.
+- **Scripts in the project root** (`./`, no subfolders): shell scripts (`.sh`, `.bash`, `.zsh`, `.fish`, `.ps1`; `.bat`/`.cmd` on Windows) and executable files with a `#!` line; configuration files such as `vite.config.ts` are not listed. A project with scripts only in its root gets the *Scripts* trait from 📁 Projects.
+
 ## [1.4.0] - 2026-11-09
 
 ### Changed
