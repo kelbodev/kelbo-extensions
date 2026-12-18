@@ -277,11 +277,11 @@
         "en": "Scripts"
       },
       "description": {
-        "it": "Script delle cartelle bin, scripts, tools… dei progetti (JavaScript, TypeScript, shell, PowerShell) avviati come processi tracciati, con l'output nel pannello in basso",
-        "en": "Scripts in the projects' bin, scripts, tools… folders (JavaScript, TypeScript, shell, PowerShell) run as tracked processes, with their output in the bottom panel"
+        "it": "Script delle cartelle bin, scripts, tools… dei progetti (JavaScript, TypeScript, shell, fish, PowerShell) avviati come processi tracciati, con l'output nel pannello in basso",
+        "en": "Scripts in the projects' bin, scripts, tools… folders (JavaScript, TypeScript, shell, fish, PowerShell) run as tracked processes, with their output in the bottom panel"
       },
       "icon": "scroll-text",
-      "version": "1.4.0",
+      "version": "1.5.0",
       "kelbo": "^2.26",
       "kinds": [
         "component"

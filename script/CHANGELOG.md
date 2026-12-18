@@ -4,6 +4,8 @@ All notable changes to the `script` extension. The format follows [Keep a Change
 
 ## [Unreleased]
 
+## [1.5.0] - 2026-12-18
+
 ### Added
 - **Script copies**: the ⧉ button of a script makes a copy with its own name and, if wanted, fixed arguments (e.g. *Publish dry run* = `deploy/publish-production.sh --dry-run`). Copies sit under their script, run with their arguments, can be edited, duplicated and deleted, and have their own status and output; the script's prescript applies to them too. They are saved in the configuration (section `scriptVariants`, in plain text — secrets belong in the encrypted prescript), with an export checkbox *Script copies*, and listed among the data linked to a project. MCP: `script_list` returns them as `variants`, `script_run` takes `variant`.
 - **fish scripts**: `.fish` files run with `fish` (which loads `config.fish`), shown disabled when fish is not installed.
