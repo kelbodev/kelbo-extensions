@@ -187,14 +187,45 @@ export default {
     }
 
     // ---- output nel pannello in basso ----
+    // Pulsanti dello script mostrato nell'intestazione dell'output (Kelbo ≥ 2.49): riavvia e ferma
+    // mentre gira, avvia (stessi argomenti o stessa copia) quando è finito o fermato
+    let shown = null; // { procId, projectId, script, args, variant, running }
+    function outputActions() {
+      if (!output.actions) return;
+      if (!shown) { output.actions([]); return; }
+      const sh = shown;
+      output.actions(sh.running ? [
+        { icon: 'rotate-ccw', label: t('restart'), action: () => actions.restart(sh.procId) },
+        { icon: 'square', label: t('stop'), cls: 'btn-disconnect', action: () => actions.stop(sh.procId) },
+      ] : [{ icon: 'play', label: t('run'), cls: 'btn-script', action: () => startAgain(sh) }]);
+    }
+    async function startAgain(sh) {
+      const body = sh.variant ? { variant: sh.variant } : { script: sh.script, args: sh.args };
+      try {
+        const r = await withVault(() => ctx.api.post(`/projects/${encodeURIComponent(sh.projectId)}/run`, body));
+        if (!r) return;
+        await refreshAll();
+        stream(r.id);
+      } catch (e) { toast(e.message, 'error'); }
+    }
+    // dopo l'aggiornamento della lista: lo script mostrato è ancora in esecuzione?
+    function syncShown() {
+      if (!shown) return;
+      const running = !!processes.find(x => x.id === shown.procId)?.running;
+      if (running !== shown.running) { shown.running = running; outputActions(); }
+    }
+
     function stream(procId) {
       const pd = processes.find(x => x.id === procId);
       closeStream?.();
       following = { procId };
       const copy = pd?.variant && data?.variants?.find(v => v.id === pd.variant);
       output.open(pd ? `${pd.projectLabel} · ${copy ? `${copy.label} — ` : ''}${label(pd.script, pd.args)}` : t('output'));
+      shown = pd ? { procId, projectId: pd.projectId, script: pd.script, args: pd.args || [], variant: pd.variant || null, running: !!pd.running } : null;
+      outputActions();
       closeStream = ctx.api.events(`/processes/${encodeURIComponent(procId)}/stream`, ({ type, data: d }) => {
         if (type === 'exit') {
+          if (shown?.procId === procId) { shown.running = false; outputActions(); }
           const text = d?.removed ? t('stream.removed') : d?.ended ? t('stream.ended', { code: String(d.exitCode) }) : `[exit ${d?.exitCode}]`;
           output.append(`\n${text}`, 'sys');
           closeStream?.(); closeStream = null;
@@ -206,6 +237,7 @@ export default {
 
     async function refreshAll() {
       await loadProcesses();
+      syncShown();
       renderProjects();
       if (ctx.isActive()) renderContent();
     }

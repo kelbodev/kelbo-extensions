@@ -4,6 +4,9 @@ All notable changes to the `script` extension. The format follows [Keep a Change
 
 ## [Unreleased]
 
+### Added
+- **Buttons in the output header** (Kelbo 2.49 or later): **Restart** and **Stop** while the script shown runs, **Start** once it has ended or been stopped — with the same arguments, or as the same copy. With an older Kelbo the output panel stays as before.
+
 ## [1.5.0] - 2026-12-18
 
 ### Added
