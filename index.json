@@ -243,7 +243,7 @@
         "en": "PM2 processes: list, start/stop/restart/delete and streaming logs"
       },
       "icon": "server-cog",
-      "version": "1.1.0",
+      "version": "1.1.1",
       "kelbo": "^2.25",
       "kinds": [
         "component"
