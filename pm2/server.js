@@ -1,17 +1,39 @@
 // PM2: lista dei processi, azioni e log. Ogni chiamata esegue la CLI pm2.
 const { spawn } = require('child_process');
+const { EventEmitter } = require('events');
 
 const ACTIONS = new Set(['start', 'stop', 'restart', 'delete']);
 
 module.exports = function createPm2(ctx) {
   const { PM2_TARGET_RE } = ctx.lib.validate;
   const npm = ctx.require('npm'); // opzionale: serve solo per avviare gli script dei progetti
+  // Kelbo 2.51+: su Windows pm2.cmd/npm.cmd diventano "node <script>" senza shell; prima, invariati
+  const commandLine = ctx.lib.system?.commandLine || ((command, args) => ({ command, args, shell: false }));
+
+  // Avvia la CLI pm2; un errore di avvio (anche di commandLine) arriva come evento 'error'
+  function spawnPm2(args) {
+    try {
+      const c = commandLine('pm2', args);
+      return spawn(c.command, c.args, { env: { ...process.env }, windowsHide: true, shell: c.shell });
+    } catch (e) {
+      // stesso comportamento di un comando che non parte: solo l'evento 'error'
+      const proc = Object.assign(new EventEmitter(), { stdout: new EventEmitter(), stderr: new EventEmitter(), kill() {} });
+      process.nextTick(() => proc.emit('error', e));
+      return proc;
+    }
+  }
+
+  // Script npm da far avviare a pm2: su Windows npm-cli.js (pm2 non avvia npm.cmd), altrove "npm"
+  function npmForPm2() {
+    const c = commandLine('npm', []);
+    return c.command === process.execPath && c.args.length ? c.args[0] : 'npm';
+  }
 
   // Esegue pm2 con args e restituisce { code, out, err } (code null se pm2 non c'è)
   function runPm2(args, timeout = 15000) {
     return new Promise(resolve => {
       let out = '', err = '', done = false;
-      const proc = spawn('pm2', args, { env: { ...process.env }, windowsHide: true });
+      const proc = spawnPm2(args);
       const finish = code => { if (!done) { done = true; clearTimeout(timer); resolve({ code, out, err }); } };
       const timer = setTimeout(() => { try { proc.kill(); } catch {} finish(-1); }, timeout);
       proc.stdout.on('data', d => out += d.toString());
@@ -62,7 +84,7 @@ module.exports = function createPm2(ctx) {
     handlers: {
       // Lista processi (pm2 jlist); vuota se pm2 non è installato
       list(req, res) {
-        const proc = spawn('pm2', ['jlist'], { env: { ...process.env }, windowsHide: true });
+        const proc = spawnPm2(['jlist']);
         let out = '';
         proc.stdout.on('data', d => out += d.toString());
         // Se pm2 non esiste arrivano sia 'error' sia 'close': si risponde una volta sola
@@ -95,12 +117,12 @@ module.exports = function createPm2(ctx) {
           if (typeof script !== 'string' || !Object.hasOwn(scripts, script)) {
             throw ctx.error(400, 'script_not_defined', { script: String(script) });
           }
-          args = ['start', 'npm', '--name', `${p.id}-${script}`, '--cwd', p.path, '--', 'run', script];
+          args = ['start', npmForPm2(), '--name', `${p.id}-${script}`, '--cwd', p.path, '--', 'run', script];
         } else {
           if (typeof target !== 'string' || !PM2_TARGET_RE.test(target)) throw ctx.error(400, 'invalid_target');
           args = [action, target];
         }
-        const proc = spawn('pm2', args, { env: { ...process.env }, windowsHide: true });
+        const proc = spawnPm2(args);
         let out = '', err = '';
         proc.stdout.on('data', d => out += d.toString());
         proc.stderr.on('data', d => err += d.toString());
@@ -120,7 +142,7 @@ module.exports = function createPm2(ctx) {
         const lines = String(Math.min(Math.max(parseInt(req.query.lines) || 50, 1), 5000));
         const send = ctx.sse(res);
         const args = name ? ['logs', name, '--lines', lines] : ['logs', '--lines', lines];
-        const proc = spawn('pm2', args, { env: { ...process.env }, windowsHide: true });
+        const proc = spawnPm2(args);
         proc.stdout.on('data', d => send('stdout', d.toString()));
         proc.stderr.on('data', d => send('stderr', d.toString()));
         proc.on('close', () => { send('exit', null); send.end(); }); // il frontend scrive "stream terminato"
