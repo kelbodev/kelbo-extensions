@@ -527,18 +527,27 @@ module.exports = function createScript(ctx) {
         res.json({ ok: true });
       },
 
-      // Output in streaming: prima lo storico, poi le righe nuove ogni 100ms
+      // Output in streaming: prima lo storico, poi le righe nuove ogni 100ms. Ogni evento porta il
+      // numero dell'ultima riga (id SSE, Kelbo 2.52+): riconnettendosi con Last-Event-ID si
+      // riceve solo il seguito, senza ripetere lo storico
       processStream(req, res) {
         const pd = processOr404(req.params.id);
         const send = ctx.sse(res);
-        if (pd.logs.length) send('history', pd.logs.map(l => l.text).join(''));
+        const header = req.get('Last-Event-ID') || '';
+        const resume = /^\d{1,15}$/.test(header) ? Number(header) : null;
+        let last = resume ?? 0;
+        const flush = (p, type) => {
+          const fresh = p.logs.filter(l => l.seq > last);
+          if (!fresh.length) return;
+          last = fresh[fresh.length - 1].seq;
+          send(type, fresh.map(l => l.text).join(''), last);
+        };
+        flush(pd, resume == null ? 'history' : 'stdout');
         if (!pd.running) { send('exit', { exitCode: pd.exitCode, ended: true }); send.end(); return; }
-        let last = pd.seq;
         const timer = setInterval(() => {
           const cur = processes.get(pd.id);
           if (!cur) { clearInterval(timer); send('exit', { removed: true }); send.end(); return; }
-          const fresh = cur.logs.filter(l => l.seq > last);
-          if (fresh.length) { send('stdout', fresh.map(l => l.text).join('')); last = fresh[fresh.length - 1].seq; }
+          flush(cur, 'stdout');
           if (!cur.running) { clearInterval(timer); send('exit', { exitCode: cur.exitCode }); send.end(); }
         }, 100);
         req.on('close', () => clearInterval(timer));

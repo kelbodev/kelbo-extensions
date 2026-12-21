@@ -232,7 +232,7 @@ export default {
           following = null;
           refreshAll();
         } else output.append(d, type === 'stderr' ? 'err' : 'out');
-      }, () => output.append('\n' + t('stream.lost'), 'err'));
+      }, () => output.append('\n' + t('stream.lost'), 'err'), { reconnect: true });
     }
 
     async function refreshAll() {

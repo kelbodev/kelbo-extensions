@@ -124,6 +124,21 @@ test('avvio: argomenti senza shell, cartella del progetto, output e codice di us
   assert.ok(!(await api('GET', '/processes')).json.some(x => x.id === r.json.id));
 });
 
+test('stream: riconnettendosi con Last-Event-ID si riceve solo il seguito (Kelbo 2.52+)', async t => {
+  const r = await api('POST', '/projects/app/run', { script: 'scripts/hello.js', args: ['ripresa'] });
+  await finished(r.json.id);
+  const path = `/api/ext/script/processes/${r.json.id}/stream`;
+  const full = await srv.request('GET', path);
+  assert.equal(full.events[0].type, 'history');
+  const lastId = [...full.text.matchAll(/^id: (\d+)$/gm)].at(-1)?.[1];
+  if (!lastId) return t.skip('core senza id negli eventi SSE');
+  const resumed = await srv.request('GET', path, { headers: { 'Last-Event-ID': lastId } });
+  assert.deepEqual(resumed.events.map(e => e.type), ['exit']);
+  const again = await srv.request('GET', path, { headers: { 'Last-Event-ID': '0' } });
+  assert.equal(again.events[0].type, 'stdout');
+  assert.match(again.events[0].data, /ripresa/);
+});
+
 test('arresto: tutto l\'albero di processi; riavvio con gli stessi argomenti', { skip: WIN }, async () => {
   let r = await api('POST', '/projects/app/run', { script: 'scripts/child.js' });
   const id = r.json.id;
