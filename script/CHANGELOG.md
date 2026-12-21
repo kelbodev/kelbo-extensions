@@ -4,6 +4,8 @@ All notable changes to the `script` extension. The format follows [Keep a Change
 
 ## [Unreleased]
 
+## [1.6.2] - 2026-12-21
+
 ### Fixed
 - **Output that reconnects** (Kelbo 2.52 or later): when the connection to Kelbo drops for a moment (computer asleep, network change, antivirus or proxy closing idle connections), the output of a script no longer stops with *connection lost*: the browser reconnects and the output continues from the last line received, without duplicates. With an older Kelbo the output behaves as before.
 
