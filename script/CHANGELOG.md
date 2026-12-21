@@ -4,6 +4,8 @@ All notable changes to the `script` extension. The format follows [Keep a Change
 
 ## [Unreleased]
 
+## [1.6.1] - 2026-12-21
+
 ### Fixed
 - Windows: stopping a script (`taskkill`) no longer opens a console window that flashes on screen when Kelbo runs without a console, as under PM2.
 
