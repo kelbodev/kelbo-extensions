@@ -4,6 +4,8 @@ All notable changes to the `pm2` extension. The format follows [Keep a Changelog
 
 ## [Unreleased]
 
+## [1.1.2] - 2026-12-21
+
 ### Fixed
 - Windows: `pm2` is a `.cmd` file that Node does not start without a shell, so the list, the actions and the logs did not work. With Kelbo 2.51 or later the extension runs PM2's script with Node directly, and starts the scripts of a project under PM2 through `npm-cli.js` (PM2 can't start `npm.cmd`). Nothing changes on macOS and Linux, or with an older Kelbo.
 
