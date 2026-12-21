@@ -11,7 +11,7 @@ module.exports = function createPm2(ctx) {
   function runPm2(args, timeout = 15000) {
     return new Promise(resolve => {
       let out = '', err = '', done = false;
-      const proc = spawn('pm2', args, { env: { ...process.env } });
+      const proc = spawn('pm2', args, { env: { ...process.env }, windowsHide: true });
       const finish = code => { if (!done) { done = true; clearTimeout(timer); resolve({ code, out, err }); } };
       const timer = setTimeout(() => { try { proc.kill(); } catch {} finish(-1); }, timeout);
       proc.stdout.on('data', d => out += d.toString());
@@ -62,7 +62,7 @@ module.exports = function createPm2(ctx) {
     handlers: {
       // Lista processi (pm2 jlist); vuota se pm2 non è installato
       list(req, res) {
-        const proc = spawn('pm2', ['jlist'], { env: { ...process.env } });
+        const proc = spawn('pm2', ['jlist'], { env: { ...process.env }, windowsHide: true });
         let out = '';
         proc.stdout.on('data', d => out += d.toString());
         // Se pm2 non esiste arrivano sia 'error' sia 'close': si risponde una volta sola
@@ -100,7 +100,7 @@ module.exports = function createPm2(ctx) {
           if (typeof target !== 'string' || !PM2_TARGET_RE.test(target)) throw ctx.error(400, 'invalid_target');
           args = [action, target];
         }
-        const proc = spawn('pm2', args, { env: { ...process.env } });
+        const proc = spawn('pm2', args, { env: { ...process.env }, windowsHide: true });
         let out = '', err = '';
         proc.stdout.on('data', d => out += d.toString());
         proc.stderr.on('data', d => err += d.toString());
@@ -120,7 +120,7 @@ module.exports = function createPm2(ctx) {
         const lines = String(Math.min(Math.max(parseInt(req.query.lines) || 50, 1), 5000));
         const send = ctx.sse(res);
         const args = name ? ['logs', name, '--lines', lines] : ['logs', '--lines', lines];
-        const proc = spawn('pm2', args, { env: { ...process.env } });
+        const proc = spawn('pm2', args, { env: { ...process.env }, windowsHide: true });
         proc.stdout.on('data', d => send('stdout', d.toString()));
         proc.stderr.on('data', d => send('stderr', d.toString()));
         proc.on('close', () => { send('exit', null); send.end(); }); // il frontend scrive "stream terminato"

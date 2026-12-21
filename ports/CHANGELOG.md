@@ -4,6 +4,9 @@ All notable changes to the `ports` extension. The format follows [Keep a Changel
 
 ## [Unreleased]
 
+### Fixed
+- Windows: stopping a process (`taskkill`) no longer opens a console window that flashes on screen when Kelbo runs without a console, as under PM2.
+
 ## [1.3.0] - 2026-11-09
 
 ### Changed

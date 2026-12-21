@@ -4,6 +4,9 @@ All notable changes to the `pm2` extension. The format follows [Keep a Changelog
 
 ## [Unreleased]
 
+### Fixed
+- Windows: `pm2` commands (process list, start/stop/restart, logs) no longer open a console window that flashes on screen when Kelbo runs without a console, as under PM2.
+
 ## [1.1.0] - 2026-11-06
 
 ### Changed

@@ -46,7 +46,7 @@ module.exports = function createPorts(ctx) {
 
   const kill = (pid, force) => new Promise((resolve, reject) => {
     if (process.platform === 'win32') {
-      execFile('taskkill', ['/PID', String(pid), ...(force ? ['/F'] : [])], err => (err ? reject(err) : resolve()));
+      execFile('taskkill', ['/PID', String(pid), ...(force ? ['/F'] : [])], { windowsHide: true }, err => (err ? reject(err) : resolve()));
     } else {
       try { process.kill(pid, force ? 'SIGKILL' : 'SIGTERM'); resolve(); } catch (e) { reject(e); }
     }

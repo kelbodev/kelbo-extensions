@@ -364,7 +364,7 @@ module.exports = function createScript(ctx) {
   function killTree(pd, force = false) {
     if (!pd.process || !pd.pid) return;
     if (WIN) {
-      try { execFileSync('taskkill', ['/pid', String(pd.pid), '/T', '/F'], { stdio: 'ignore' }); } catch { try { pd.process.kill(); } catch {} }
+      try { execFileSync('taskkill', ['/pid', String(pd.pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true }); } catch { try { pd.process.kill(); } catch {} }
       return;
     }
     const signal = force ? 'SIGKILL' : 'SIGTERM';
