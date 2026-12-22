@@ -69,3 +69,4 @@
 .ed-locked > svg{width:22px;height:22px}
 .ed-locked p{margin:0;max-width:320px}
 .ed-is-locked .ed-tabs{display:none}
+.ed-dialog-text{margin:0 0 8px;overflow-wrap:anywhere}

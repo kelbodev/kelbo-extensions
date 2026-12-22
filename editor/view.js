@@ -154,7 +154,16 @@ export default {
     }
     async function selectProject(id) {
       if (id === projectId) return;
-      if (tabs.some(dirty) && !confirm(t('editor.confirmLeave'))) { renderProjects(); return; }
+      const unsaved = tabs.filter(dirty);
+      if (unsaved.length) {
+        const writable = unsaved.every(tb => tb.writable);
+        const choice = await askChoice(t('dialog.unsavedTitle'), [t('editor.confirmLeave', { count: unsaved.length }), unsaved.map(tb => tb.path).join(', ')], [
+          { id: 'discard', label: t('dialog.discardSwitch'), cls: 'btn-danger' },
+          ...(writable ? [{ id: 'save', label: t('dialog.saveSwitch'), cls: 'btn-primary', icon: 'save' }] : []),
+        ]);
+        if (choice === 'save') { for (const tb of unsaved) if (!(await save(tb))) { renderProjects(); return; } }
+        else if (choice !== 'discard') { renderProjects(); return; }
+      }
       projectId = id;
       try { localStorage.setItem(STORE, id); } catch { /* solo per questa pagina */ }
       dirs.clear(); expanded.clear(); targetDir = '';
@@ -304,6 +313,33 @@ export default {
       });
     }
 
+    // Scelta in una finestra di Kelbo: id del pulsante premuto, null se annullata (✕, Esc, Annulla)
+    function askChoice(title, paragraphs, buttons) {
+      return new Promise(done => {
+        let result = null;
+        const onClick = e => {
+          const b = e.target.closest('[data-ed-choice]');
+          if (!b) return;
+          result = b.dataset.edChoice;
+          ctx.ui.closeModal();
+        };
+        const onModal = e => {
+          if (e.detail?.open || e.detail?.ext !== 'editor') return;
+          document.removeEventListener('click', onClick, true);
+          document.removeEventListener('ui:modal', onModal);
+          done(result);
+        };
+        document.addEventListener('click', onClick, true);
+        document.addEventListener('ui:modal', onModal);
+        ctx.ui.openModal(title,
+          [].concat(paragraphs).filter(Boolean).map(p => `<p class="ed-dialog-text">${esc(p)}</p>`).join(''),
+          `<button class="btn btn-ghost" onclick="UI.closeModal()">${esc(ctx.ui.t('core.action.cancel'))}</button>
+           ${buttons.map(b => `<button class="btn ${b.cls || 'btn-ghost'}" data-ed-choice="${esc(b.id)}">${b.icon ? `${icon(b.icon)} ` : ''}${esc(b.label)}</button>`).join('')}`);
+        // Invio sceglie il pulsante principale (l'ultimo)
+        setTimeout(() => { const all = document.querySelectorAll('[data-ed-choice]'); all[all.length - 1]?.focus(); }, 0);
+      });
+    }
+
     async function reloadDirs(...list) {
       for (const dir of new Set(list)) {
         if (dir && !expanded.has(dir)) continue;
@@ -341,9 +377,11 @@ export default {
 
     async function deleteEntry(p, isDir) {
       const open = tabs.filter(tb => under(tb.path, p));
-      const msg = t(isDir ? 'sidebar.confirmDeleteDir' : 'sidebar.confirmDelete', { name: p })
-        + (open.some(dirty) ? `\n\n${t('sidebar.deleteUnsaved')}` : '');
-      if (!confirm(msg)) return;
+      const choice = await askChoice(t(isDir ? 'sidebar.deleteDirTitle' : 'sidebar.deleteTitle'), [
+        t(isDir ? 'sidebar.confirmDeleteDir' : 'sidebar.confirmDelete', { name: p }),
+        open.some(dirty) ? t('sidebar.deleteUnsaved') : '',
+      ], [{ id: 'delete', label: t('sidebar.delete'), cls: 'btn-danger', icon: 'trash-2' }]);
+      if (choice !== 'delete') return;
       try { await api.remove(p); } catch (e) { if (!e.vault) toast(e.message, 'error'); return; }
       keepEditorState();
       const active = tabs[current];
@@ -387,9 +425,18 @@ export default {
       current = i;
       renderTabs(); renderEditor(); renderTree();
     }
-    function closeTab(i) {
+    async function closeTab(i) {
       const tab = tabs[i];
-      if (dirty(tab) && !confirm(t('editor.confirmClose', { file: baseName(tab.path) }))) return;
+      if (dirty(tab)) {
+        const choice = await askChoice(t('dialog.unsavedTitle'), t('editor.confirmClose', { file: tab.path }), [
+          { id: 'discard', label: t('dialog.discardClose'), cls: 'btn-danger' },
+          ...(tab.writable ? [{ id: 'save', label: t('dialog.saveClose'), cls: 'btn-primary', icon: 'save' }] : []),
+        ]);
+        if (choice === 'save') { if (!(await save(tab))) return; }
+        else if (choice !== 'discard') return;
+      }
+      i = tabs.indexOf(tab); // nel frattempo le schede possono essere cambiate
+      if (i < 0) return;
       keepEditorState();
       tabs.splice(i, 1);
       if (current >= tabs.length || i < current) current = Math.max(0, current - (i <= current ? 1 : 0));
@@ -546,8 +593,9 @@ export default {
     const onUnload = e => { if (tabs.some(dirty)) { e.preventDefault(); e.returnValue = ''; } };
     window.addEventListener('beforeunload', onUnload);
 
+    // true se il file è salvato
     async function save(tab, force = false) {
-      if (tab.saving || !tab.writable) return;
+      if (tab.saving || !tab.writable) return false;
       tab.saving = true;
       const content = tab.content;
       try {
@@ -558,17 +606,28 @@ export default {
       } catch (e) {
         tab.saving = false;
         if (e.status === 409) {
-          if (confirm(t('editor.confirmOverwrite', { file: baseName(tab.path) }))) return save(tab, true);
-          return;
+          const choice = await askChoice(t('dialog.changedTitle'), t('editor.confirmOverwrite', { file: tab.path }), [
+            { id: 'reload', label: t('dialog.takeDisk'), cls: 'btn-ghost', icon: 'rotate-ccw' },
+            { id: 'overwrite', label: t('dialog.overwrite'), cls: 'btn-danger', icon: 'save' },
+          ]);
+          if (choice === 'overwrite') return save(tab, true);
+          if (choice === 'reload') await reloadFromDisk(tab, true);
+          return false;
         }
         toast(e.message, 'error');
-        return;
+        return false;
       }
       tab.saving = false;
       renderTabs(); renderTree(); renderStatus();
+      return true;
     }
-    async function reloadFromDisk(tab) {
-      if (dirty(tab) && !confirm(t('editor.confirmReload', { file: baseName(tab.path) }))) return;
+    async function reloadFromDisk(tab, confirmed = false) {
+      if (dirty(tab) && !confirmed) {
+        const choice = await askChoice(t('editor.reloadFromDisk'), t('editor.confirmReload', { file: tab.path }), [
+          { id: 'reload', label: t('dialog.reload'), cls: 'btn-danger', icon: 'rotate-ccw' },
+        ]);
+        if (choice !== 'reload') return;
+      }
       keepEditorState();
       tab.kind = 'loading';
       if (tabs[current] === tab) renderEditor();
