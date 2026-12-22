@@ -34,14 +34,24 @@
         "handler": "writeFile"
       },
       {
-        "method": "GET",
-        "path": "/projects/:id/git",
-        "handler": "gitStatus"
+        "method": "POST",
+        "path": "/projects/:id/entries",
+        "handler": "create"
+      },
+      {
+        "method": "POST",
+        "path": "/projects/:id/rename",
+        "handler": "rename"
+      },
+      {
+        "method": "DELETE",
+        "path": "/projects/:id/entries",
+        "handler": "remove"
       },
       {
         "method": "GET",
-        "path": "/projects/:id/git/head",
-        "handler": "gitHead"
+        "path": "/projects/:id/git",
+        "handler": "gitStatus"
       },
       {
         "method": "GET",

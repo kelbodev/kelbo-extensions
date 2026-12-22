@@ -1,7 +1,7 @@
 // Editor: cartelle e file di un progetto (una cartella alla volta), lettura e salvataggio dei file
-// di testo. Ogni percorso è relativo alla cartella del progetto e resta dentro di essa, anche
-// seguendo i link; si salvano solo file che esistono già, e un file cambiato sul disco dopo
-// l'apertura non viene sovrascritto senza conferma.
+// di testo, file e cartelle nuovi, rinomina ed eliminazione. Ogni percorso è relativo alla cartella
+// del progetto e resta dentro di essa, anche seguendo i link; un file cambiato sul disco dopo
+// l'apertura non viene sovrascritto senza conferma. .git non si tocca.
 const fs = require('fs');
 const path = require('path');
 const { execFile } = require('child_process');
@@ -10,6 +10,11 @@ const MAX_FILE = 2 * 1024 * 1024;  // oltre: non si apre nell'editor
 const MAX_ENTRIES = 2000;          // voci di una cartella mostrate
 const HIDDEN = new Set(['.git', '.DS_Store', 'Thumbs.db']);
 const PATH_RE = /^[^\0]{0,1024}$/;
+// nome di un file o di una cartella nuova: niente separatori né caratteri di controllo (su Windows
+// neanche quelli riservati, il punto o lo spazio finale e i nomi dei dispositivi)
+const NAME_RE = process.platform === 'win32'
+  ? /^(?!(?:CON|PRN|AUX|NUL|COM\d|LPT\d)(?:\..*)?$)[^\\/:*?"<>|\u0000-\u001f]{1,255}(?<![. ])$/i
+  : /^[^/\u0000-\u001f]{1,255}$/;
 
 module.exports = function createEditor(ctx) {
   const project = id => {
@@ -22,12 +27,89 @@ module.exports = function createEditor(ctx) {
   function resolve(p, rel) {
     if (typeof rel !== 'string' || !PATH_RE.test(rel)) throw ctx.error(400, 'bad_path');
     const parts = rel.split(/[\\/]+/).filter(Boolean);
-    if (path.isAbsolute(rel) || parts.some(x => x === '..' || x === '.')) throw ctx.error(400, 'bad_path');
+    if (path.isAbsolute(rel) || parts.some(x => x === '..' || x === '.' || x === '.git')) throw ctx.error(400, 'bad_path');
     let root, real;
     try { root = fs.realpathSync(p.path); } catch { throw ctx.error(404, 'project_missing', { path: p.path }); }
     try { real = fs.realpathSync(path.join(root, ...parts)); } catch { throw ctx.error(404, 'not_found', { path: rel }); }
     if (real !== root && !real.startsWith(root + path.sep)) throw ctx.error(400, 'outside', { path: rel });
     return { root, real, rel: parts.join('/') };
+  }
+
+  // Voce da creare, rinominare o eliminare: la cartella che la contiene è reale e dentro il
+  // progetto, la voce no (un link si rinomina o si elimina lui, non quello a cui punta)
+  function entry(p, rel, { exists }) {
+    if (typeof rel !== 'string' || !PATH_RE.test(rel) || path.isAbsolute(rel) || /^[a-z]:/i.test(rel)) throw ctx.error(400, 'bad_path');
+    const parts = rel.split(/[\\/]+/).filter(Boolean);
+    const name = parts.pop();
+    if (!name || name === '.' || name === '..' || !NAME_RE.test(name)) throw ctx.error(400, 'bad_name', { name: String(name ?? '') });
+    if ([...parts, name].includes('.git')) throw ctx.error(400, 'bad_path');
+    const parent = resolve(p, parts.join('/'));
+    if (!fs.statSync(parent.real).isDirectory()) throw ctx.error(400, 'not_directory', { path: parent.rel });
+    const abs = path.join(parent.real, name);
+    const relOut = parent.rel ? `${parent.rel}/${name}` : name;
+    let stat = null;
+    try { stat = fs.lstatSync(abs); } catch { /* non c'è */ }
+    if (exists && !stat) throw ctx.error(404, 'not_found', { path: relOut });
+    if (!exists && stat) throw ctx.error(409, 'exists', { path: relOut });
+    return { abs, rel: relOut, stat, root: parent.root };
+  }
+
+  // Cartelle che mancano prima della voce nuova ("a/b/c.ts"): quella più in fondo che esiste è
+  // reale e dentro il progetto (resolve), le altre si creano con nomi controllati
+  function makeParents(p, rel) {
+    if (typeof rel !== 'string' || !PATH_RE.test(rel) || path.isAbsolute(rel) || /^[a-z]:/i.test(rel)) throw ctx.error(400, 'bad_path');
+    const parts = rel.split(/[\\/]+/).filter(Boolean).slice(0, -1);
+    let have = parts.length;
+    while (have > 0) {
+      try { resolve(p, parts.slice(0, have).join('/')); break; } catch (e) { if (e.status !== 404) throw e; have--; }
+    }
+    if (have === parts.length) return;
+    const missing = parts.slice(have);
+    if (missing.some(x => x === '.' || x === '..' || x === '.git' || !NAME_RE.test(x))) throw ctx.error(400, 'bad_name', { name: missing.find(x => !NAME_RE.test(x) || ['.', '..', '.git'].includes(x)) });
+    const base = resolve(p, parts.slice(0, have).join('/'));
+    if (!fs.statSync(base.real).isDirectory()) throw ctx.error(400, 'not_directory', { path: base.rel });
+    try { fs.mkdirSync(path.join(base.real, ...missing), { recursive: true }); }
+    catch (err) { throw ctx.error(403, 'unwritable', { path: parts.join('/'), error: err.code || err.message }); }
+  }
+
+  // POST { path, type: file|dir }: file vuoto o cartella (con le cartelle che mancano prima)
+  function create(req, res) {
+    const p = project(req.params.id);
+    const { path: rel, type } = req.body || {};
+    if (type !== 'file' && type !== 'dir') throw ctx.error(400, 'bad_type');
+    makeParents(p, rel);
+    const e = entry(p, rel, { exists: false });
+    try {
+      if (type === 'dir') fs.mkdirSync(e.abs);
+      else fs.writeFileSync(e.abs, '', { flag: 'wx' });
+    } catch (err) {
+      if (err.code === 'EEXIST') throw ctx.error(409, 'exists', { path: e.rel });
+      throw ctx.error(403, 'unwritable', { path: e.rel, error: err.code || err.message });
+    }
+    res.json({ path: e.rel, type });
+  }
+
+  // POST { from, to }: rinomina o sposta dentro il progetto, mai sopra una voce che esiste
+  function rename(req, res) {
+    const p = project(req.params.id);
+    const { from, to } = req.body || {};
+    const src = entry(p, from, { exists: true });
+    const dst = entry(p, to, { exists: false });
+    // una cartella non va dentro se stessa
+    if (src.stat.isDirectory() && (dst.abs + path.sep).startsWith(src.abs + path.sep)) throw ctx.error(400, 'into_itself', { path: src.rel });
+    try { fs.renameSync(src.abs, dst.abs); } catch (err) { throw ctx.error(403, 'unwritable', { path: src.rel, error: err.code || err.message }); }
+    res.json({ from: src.rel, to: dst.rel });
+  }
+
+  // DELETE ?path=: file, link o cartella con tutto quello che contiene
+  function remove(req, res) {
+    const p = project(req.params.id);
+    const e = entry(p, req.query.path, { exists: true });
+    try {
+      if (e.stat.isDirectory()) fs.rmSync(e.abs, { recursive: true });
+      else fs.unlinkSync(e.abs);
+    } catch (err) { throw ctx.error(403, 'unwritable', { path: e.rel, error: err.code || err.message }); }
+    res.json({ path: e.rel, deleted: true });
   }
 
   const isBinary = buf => buf.subarray(0, 8000).includes(0);
@@ -88,12 +170,12 @@ module.exports = function createEditor(ctx) {
     res.json({ path: r.rel, size: after.size, mtime: after.mtimeMs });
   }
 
-  // ---- git: stato dei file e contenuto dell'ultimo commit ----
+  // ---- git: stato dei file (il diff è quello della sezione Git) ----
 
   // git nella cartella del progetto; null se git manca o la cartella non è in un repository
-  function git(cwd, args, { maxBuffer = 16 * 1024 * 1024, encoding = 'utf8' } = {}) {
+  function git(cwd, args) {
     return new Promise(resolve => {
-      execFile('git', ['-c', 'core.quotepath=off', '--no-optional-locks', ...args], { cwd, maxBuffer, encoding, windowsHide: true, timeout: 20000 },
+      execFile('git', ['-c', 'core.quotepath=off', '--no-optional-locks', ...args], { cwd, maxBuffer: 16 * 1024 * 1024, windowsHide: true, timeout: 20000 },
         (err, stdout) => resolve(err ? null : stdout));
     });
   }
@@ -136,18 +218,6 @@ module.exports = function createEditor(ctx) {
     res.json({ repo: true, branch, files });
   }
 
-  // contenuto del file nell'ultimo commit, per il diff con quello nell'editor
-  async function gitHead(req, res) {
-    const p = project(req.params.id);
-    const { root, rel } = resolve(p, req.query.path || '');
-    if (!rel) throw ctx.error(400, 'bad_path');
-    const buf = await git(root, ['show', `HEAD:./${rel}`], { encoding: 'buffer', maxBuffer: MAX_FILE + 1 });
-    if (buf === null) return res.json({ path: rel, tracked: false });
-    if (buf.length > MAX_FILE) return res.json({ path: rel, tracked: true, tooLarge: true });
-    if (isBinary(buf)) return res.json({ path: rel, tracked: true, binary: true });
-    res.json({ path: rel, tracked: true, content: buf.toString('utf8') });
-  }
-
   // highlight.js (BSD-3, vendor/): il core serve solo i file dichiarati nel manifest
   function highlighter(req, res) {
     res.type('application/javascript');
@@ -160,5 +230,5 @@ module.exports = function createEditor(ctx) {
   const requireVault = () => { if (ctx.vault.state() !== 'unlocked') ctx.vault.encrypt(''); };
   const locked = fn => async (req, res) => { requireVault(); return fn(req, res); };
 
-  return { handlers: { tree: locked(tree), readFile: locked(readFile), writeFile: locked(writeFile), gitStatus: locked(gitStatus), gitHead: locked(gitHead), highlighter } };
+  return { handlers: { tree: locked(tree), readFile: locked(readFile), writeFile: locked(writeFile), create: locked(create), rename: locked(rename), remove: locked(remove), gitStatus: locked(gitStatus), highlighter } };
 };

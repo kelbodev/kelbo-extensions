@@ -125,7 +125,7 @@ test('master password bloccata: niente cartelle, file né git; highlight.js sì'
   const l = await srv.request('POST', '/api/core/vault/lock', { body: {} });
   assert.equal(l.json?.state, 'locked', l.text);
   try {
-    for (const r of [await tree(''), await read('README.md'), await api('PUT', '/projects/app/file', { path: 'README.md', content: 'x' }), await api('GET', '/projects/app/git'), await api('GET', '/projects/app/git/head?path=README.md')]) {
+    for (const r of [await tree(''), await read('README.md'), await api('PUT', '/projects/app/file', { path: 'README.md', content: 'x' }), await api('GET', '/projects/app/git'), await api('POST', '/projects/app/entries', { path: 'x.txt', type: 'file' }), await api('POST', '/projects/app/rename', { from: 'README.md', to: 'R.md' }), await api('DELETE', '/projects/app/entries?path=README.md')]) {
       assert.equal(r.status, 423);
       assert.equal(r.json.code, 'core.vault_locked');
     }
@@ -137,39 +137,76 @@ test('master password bloccata: niente cartelle, file né git; highlight.js sì'
   assert.equal((await tree('')).status, 200);
 });
 
-test('git: stato dei file nel progetto (sottocartella del repository) e file dell\'ultimo commit', async () => {
+test('git: stato dei file nel progetto (sottocartella del repository)', async () => {
   let r = await api('GET', '/projects/web/git');
   assert.equal(r.status, 200, r.text);
   assert.equal(r.json.repo, true);
   assert.equal(r.json.branch, 'main');
   assert.deepEqual(r.json.files, { 'src/a.js': 'modified', 'src/gone.js': 'deleted', 'src/new.js': 'untracked', 'dist/': 'ignored' });
-  r = await api('GET', '/projects/web/git/head?path=src%2Fa.js');
-  assert.deepEqual(r.json, { path: 'src/a.js', tracked: true, content: 'uno\ndue\ntre\n' });
-  r = await api('GET', '/projects/web/git/head?path=src%2Fnew.js');
-  assert.equal(r.json.tracked, false);
-  assert.equal((await api('GET', '/projects/web/git/head?path=..%2Froot.txt')).status, 400);
   // non è un repository
   r = await api('GET', '/projects/app/git');
   assert.deepEqual(r.json, { repo: false });
 });
 
-test('diff a righe e stato delle cartelle', async () => {
-  const { diffLines, diffHunks, gitIndex } = await import(pathToFileURL(path.join(EXT, 'view.js')).href);
-  const ops = diffLines('a\nb\nc\nd', 'a\nB\nc\nd\ne');
-  assert.deepEqual(ops.map(o => `${o.op}:${o.a ?? '-'}:${o.b ?? '-'}:${o.text}`), ['eq:1:1:a', 'rem:2:-:b', 'add:-:2:B', 'eq:3:3:c', 'eq:4:4:d', 'add:-:5:e']);
-  assert.deepEqual(diffLines('', 'x').filter(o => o.op !== 'eq').map(o => o.op), ['rem', 'add']);
-  assert.equal(diffLines('x\ny', 'x\ny').every(o => o.op === 'eq'), true);
-  const long = Array.from({ length: 30 }, (_, i) => `r${i}`);
-  const changed = [...long]; changed[15] = 'X';
-  const parts = diffHunks(diffLines(long.join('\n'), changed.join('\n')), 3);
-  assert.deepEqual(parts.map(p => p.skip ?? p.lines.length), [12, 8, 11]);
-  const of = gitIndex({ 'src/a.js': 'modified', 'src/b/new.js': 'untracked', 'dist/': 'ignored' });
-  assert.equal(of('src/a.js', false), 'modified');
-  assert.equal(of('src', true), 'modified');
-  assert.equal(of('src/b', true), 'untracked');
-  assert.equal(of('dist', true), 'ignored');
-  assert.equal(of('dist/x.js', false), 'ignored');
-  assert.equal(of('README.md', false), null);
+test('nuovi file e cartelle, rinomina, eliminazione', async () => {
+  const at = (...p) => path.join(dir, ...p);
+  let r = await api('POST', '/projects/app/entries', { path: 'src/nuova', type: 'dir' });
+  assert.equal(r.status, 200, r.text);
+  assert.ok(fs.statSync(at('src', 'nuova')).isDirectory());
+  r = await api('POST', '/projects/app/entries', { path: 'src/nuova/x.ts', type: 'file' });
+  assert.deepEqual(r.json, { path: 'src/nuova/x.ts', type: 'file' });
+  assert.equal(fs.readFileSync(at('src', 'nuova', 'x.ts'), 'utf8'), '');
+  // già esistente, cartella che non c'è, nomi non validi, fuori dal progetto, .git
+  assert.equal((await api('POST', '/projects/app/entries', { path: 'src/app.ts', type: 'file' })).status, 409);
+  // cartelle intermedie create; con un nome non valido nessuna
+  r = await api('POST', '/projects/app/entries', { path: 'manca/sotto/x.ts', type: 'file' });
+  assert.equal(r.status, 200, r.text);
+  assert.ok(fs.statSync(at('manca', 'sotto', 'x.ts')).isFile());
+  fs.rmSync(at('manca'), { recursive: true });
+  assert.equal((await api('POST', '/projects/app/entries', { path: 'nuova/../x.ts', type: 'file' })).status, 400);
+  assert.equal((await api('POST', '/projects/app/entries', { path: 'src/app.ts/x.ts', type: 'file' })).status, 400);
+  assert.ok(!fs.existsSync(at('nuova')));
+  for (const p of ['src/..', '../fuori.txt', '/tmp/x', '.git/hooks/pre-commit', '.git', '', 'src/a\u0001b']) {
+    const res = await api('POST', '/projects/app/entries', { path: p, type: 'file' });
+    assert.equal(res.status, 400, `${JSON.stringify(p)}: ${res.text}`);
+  }
+  assert.equal((await api('POST', '/projects/app/entries', { path: 'y', type: 'link' })).status, 400);
+  // rinomina e sposta, mai sopra una voce che c'è né dentro se stessa
+  r = await api('POST', '/projects/app/rename', { from: 'src/nuova/x.ts', to: 'src/nuova/y.ts' });
+  assert.deepEqual(r.json, { from: 'src/nuova/x.ts', to: 'src/nuova/y.ts' });
+  assert.ok(fs.existsSync(at('src', 'nuova', 'y.ts')) && !fs.existsSync(at('src', 'nuova', 'x.ts')));
+  assert.equal((await api('POST', '/projects/app/rename', { from: 'src/nuova/y.ts', to: 'src/app.ts' })).status, 409);
+  assert.equal((await api('POST', '/projects/app/rename', { from: 'src/nuova', to: 'src/nuova/dentro' })).status, 400);
+  assert.equal((await api('POST', '/projects/app/rename', { from: 'src/nuova/y.ts', to: '../y.ts' })).status, 400);
+  r = await api('POST', '/projects/app/rename', { from: 'src/nuova', to: 'altra' });
+  assert.equal(r.status, 200, r.text);
+  assert.ok(fs.existsSync(at('altra', 'y.ts')));
+  // eliminazione: file, cartella con quello che contiene
+  assert.equal((await api('DELETE', '/projects/app/entries?path=altra%2Fy.ts')).status, 200);
+  assert.ok(!fs.existsSync(at('altra', 'y.ts')));
+  fs.writeFileSync(at('altra', 'z.txt'), 'z');
+  assert.equal((await api('DELETE', '/projects/app/entries?path=altra')).status, 200);
+  assert.ok(!fs.existsSync(at('altra')));
+  assert.equal((await api('DELETE', '/projects/app/entries?path=altra')).status, 404);
+  assert.equal((await api('DELETE', '/projects/app/entries?path=')).status, 400);
+  assert.equal((await api('DELETE', '/projects/app/entries?path=.git')).status, 400);
+  assert.ok(fs.existsSync(at('.git')));
+  assert.equal((await read('.git/config')).status, 400);
+  if (!WIN) {
+    // un link verso fuori: si elimina il link, non il file a cui punta
+    fs.symlinkSync(path.join(outside, 'secret.txt'), at('link2.txt'));
+    assert.equal((await api('DELETE', '/projects/app/entries?path=link2.txt')).status, 200);
+    assert.ok(!fs.existsSync(at('link2.txt')));
+    assert.equal(fs.readFileSync(path.join(outside, 'secret.txt'), 'utf8'), 'segreto\n');
+    // né creare né rinominare passando da una cartella che è un link verso fuori
+    fs.symlinkSync(outside, at('fuori'));
+    assert.equal((await api('POST', '/projects/app/entries', { path: 'fuori/nuovo.txt', type: 'file' })).status, 400);
+    assert.equal((await api('POST', '/projects/app/entries', { path: 'fuori/a/b.txt', type: 'file' })).status, 400);
+    assert.ok(!fs.existsSync(path.join(outside, 'a')));
+    assert.equal((await api('POST', '/projects/app/rename', { from: 'README.md', to: 'fuori/R.md' })).status, 400);
+    assert.ok(!fs.existsSync(path.join(outside, 'nuovo.txt')));
+    fs.unlinkSync(at('fuori'));
+  }
 });
 
 test('highlight.js servito dal backend', async () => {

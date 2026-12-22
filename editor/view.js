@@ -45,72 +45,6 @@ export function indentUnit(text) {
   return ' '.repeat(min && min <= 8 ? min : 2);
 }
 
-// ---- diff a righe (Myers): [{ op: 'eq'|'rem'|'add', a, b, text }], a/b numeri di riga (da 1)
-// nel vecchio e nel nuovo testo; null se le differenze sono troppe per calcolarle al volo ----
-export function diffLines(oldText, newText, maxEdits = 4000) {
-  const a = String(oldText).split('\n'), b = String(newText).split('\n');
-  // righe uguali in testa e in coda fuori dal calcolo
-  let start = 0;
-  while (start < a.length && start < b.length && a[start] === b[start]) start++;
-  let endA = a.length, endB = b.length;
-  while (endA > start && endB > start && a[endA - 1] === b[endB - 1]) { endA--; endB--; }
-  const A = a.slice(start, endA), B = b.slice(start, endB);
-  const n = A.length, m = B.length, max = n + m, off = max + 1;
-  const trace = [];
-  let v = new Int32Array(2 * max + 3), found = n === 0 && m === 0;
-  for (let d = 0; d <= max && !found; d++) {
-    if (d > maxEdits) return null;
-    trace.push(v.slice());
-    for (let k = -d; k <= d; k += 2) {
-      let x = k === -d || (k !== d && v[off + k - 1] < v[off + k + 1]) ? v[off + k + 1] : v[off + k - 1] + 1;
-      let y = x - k;
-      while (x < n && y < m && A[x] === B[y]) { x++; y++; }
-      v[off + k] = x;
-      if (x >= n && y >= m) { found = true; break; }
-    }
-  }
-  trace.push(v.slice());
-  // all'indietro: da (n, m) a (0, 0)
-  const mid = [];
-  let x = n, y = m;
-  for (let d = trace.length - 2; d >= 0 && (x > 0 || y > 0); d--) {
-    const vd = trace[d], k = x - y;
-    const prevK = k === -d || (k !== d && vd[off + k - 1] < vd[off + k + 1]) ? k + 1 : k - 1;
-    const prevX = vd[off + prevK], prevY = prevX - prevK;
-    while (x > prevX && y > prevY) { mid.push(['eq', x - 1, y - 1]); x--; y--; }
-    if (d === 0) break;
-    if (x === prevX) mid.push(['add', x, y - 1]); else mid.push(['rem', x - 1, y]);
-    x = prevX; y = prevY;
-  }
-  while (x > 0 && y > 0) { mid.push(['eq', x - 1, y - 1]); x--; y--; }
-  mid.reverse();
-  const out = [];
-  for (let i = 0; i < start; i++) out.push({ op: 'eq', a: i + 1, b: i + 1, text: a[i] });
-  for (const [op, i, j] of mid) {
-    if (op === 'eq') out.push({ op, a: start + i + 1, b: start + j + 1, text: A[i] });
-    else if (op === 'rem') out.push({ op, a: start + i + 1, b: null, text: A[i] });
-    else out.push({ op, a: null, b: start + j + 1, text: B[j] });
-  }
-  for (let i = endA, j = endB; i < a.length; i++, j++) out.push({ op: 'eq', a: i + 1, b: j + 1, text: a[i] });
-  return out;
-}
-
-// Blocchi del diff con `context` righe uguali intorno: [{ lines } | { skip: n }]
-export function diffHunks(ops, context = 3) {
-  const keep = new Array(ops.length).fill(false);
-  ops.forEach((o, i) => { if (o.op !== 'eq') for (let j = Math.max(0, i - context); j <= Math.min(ops.length - 1, i + context); j++) keep[j] = true; });
-  const parts = [];
-  let skip = 0;
-  ops.forEach((o, i) => {
-    if (!keep[i]) { skip++; return; }
-    if (skip) { parts.push({ skip }); skip = 0; }
-    const last = parts[parts.length - 1];
-    if (last?.lines) last.lines.push(o); else parts.push({ lines: [o] });
-  });
-  if (skip) parts.push({ skip });
-  return parts;
-}
-
 // Stato git di un file o di una cartella dall'elenco di git status: esatto, ereditato da una
 // cartella non tracciata o ignorata per intero ("dir/"), o (cartelle) il più importante dei file dentro
 const GIT_RANK = { conflict: 5, modified: 4, deleted: 4, renamed: 4, added: 3, untracked: 2 };
@@ -196,7 +130,9 @@ export default {
       read: file => guarded(() => ctx.api.get(`/projects/${encodeURIComponent(projectId)}/file?path=${encodeURIComponent(file)}`), true),
       write: body => guarded(() => ctx.api.put(`/projects/${encodeURIComponent(projectId)}/file`, body), true),
       git: () => guarded(() => ctx.api.get(`/projects/${encodeURIComponent(projectId)}/git`), false),
-      head: file => guarded(() => ctx.api.get(`/projects/${encodeURIComponent(projectId)}/git/head?path=${encodeURIComponent(file)}`), true),
+      create: body => guarded(() => ctx.api.post(`/projects/${encodeURIComponent(projectId)}/entries`, body), true),
+      rename: body => guarded(() => ctx.api.post(`/projects/${encodeURIComponent(projectId)}/rename`, body), true),
+      remove: file => guarded(() => ctx.api.del(`/projects/${encodeURIComponent(projectId)}/entries?path=${encodeURIComponent(file)}`), true),
     };
 
     // ---- progetti e albero ----
@@ -221,7 +157,7 @@ export default {
       if (tabs.some(dirty) && !confirm(t('editor.confirmLeave'))) { renderProjects(); return; }
       projectId = id;
       try { localStorage.setItem(STORE, id); } catch { /* solo per questa pagina */ }
-      dirs.clear(); expanded.clear();
+      dirs.clear(); expanded.clear(); targetDir = '';
       tabs = []; current = -1;
       gitInfo = null; gitOf = () => null;
       renderTabs(); renderEditor();
@@ -241,8 +177,6 @@ export default {
       gitOf = info.repo ? gitIndex(info.files) : () => null;
       if (same) return;
       renderBranch(); renderTree(); renderStatus();
-      const tab = tabs[current];
-      if (tab?.view === 'diff') renderEditor();
     }
     function renderBranch() {
       const el = $(ctx.sidebar, 'branch');
@@ -285,16 +219,36 @@ export default {
     }
 
     ctx.sidebar.addEventListener('click', e => {
+      if (e.target.closest('[data-action="new-file"]')) { newEntry('file', targetDir); return; }
+      if (e.target.closest('[data-action="new-dir"]')) { newEntry('dir', targetDir); return; }
       const d = e.target.closest('[data-dir]');
       if (d) {
         const p = d.dataset.dir;
+        targetDir = p;
         if (expanded.has(p)) { expanded.delete(p); renderTree(); }
         else { expanded.add(p); if (!dirs.has(p) || dirs.get(p).error) loadDir(p); else renderTree(); }
         return;
       }
       const f = e.target.closest('[data-file]');
-      if (f) openFile(f.dataset.file);
+      if (f) { targetDir = parentOf(f.dataset.file); openFile(f.dataset.file); }
       if (e.target.closest('[data-action="reload-tree"]')) reloadTree();
+    });
+    // tasto destro: nuovo file o cartella, rinomina, elimina
+    $(ctx.sidebar, 'tree').addEventListener('contextmenu', e => {
+      if (locked || !projectId) return;
+      e.preventDefault();
+      const node = e.target.closest('[data-dir], [data-file]');
+      const isDir = !!node?.dataset.dir;
+      const p = node ? node.dataset.dir || node.dataset.file : '';
+      const into = node ? (isDir ? p : parentOf(p)) : '';
+      const items = [
+        { label: t('sidebar.newFile'), icon: 'file-plus', action: () => newEntry('file', into) },
+        { label: t('sidebar.newDir'), icon: 'folder-plus', action: () => newEntry('dir', into) },
+      ];
+      if (node) items.push('separator',
+        { label: t('sidebar.rename'), icon: 'pencil', action: () => renameEntry(p) },
+        { label: t('sidebar.delete'), icon: 'trash-2', danger: true, action: () => deleteEntry(p, isDir) });
+      ctx.ui.contextMenu(e.clientX, e.clientY, items);
     });
     $(ctx.sidebar, 'project').addEventListener('change', e => selectProject(e.target.value));
 
@@ -309,12 +263,106 @@ export default {
       renderTree();
     }
 
+    // ---- file e cartelle: nuovi, rinomina, eliminazione ----
+
+    let targetDir = '';           // cartella dei pulsanti "nuovo": quella scelta per ultima nell'albero
+    const parentOf = p => (p.includes('/') ? p.slice(0, p.lastIndexOf('/')) : '');
+    const under = (p, base) => p === base || p.startsWith(`${base}/`);
+
+    // nome chiesto in una finestra di Kelbo; null se annullata
+    function askName(title, value, okLabel) {
+      return new Promise(done => {
+        let result = null;
+        const onSubmit = e => {
+          if (e.target.id !== 'ed-name-form') return;
+          e.preventDefault();
+          const v = e.target.querySelector('input').value.trim();
+          if (!v) return;
+          result = v;
+          ctx.ui.closeModal();
+        };
+        const onModal = e => {
+          if (e.detail?.open || e.detail?.ext !== 'editor') return;
+          document.removeEventListener('submit', onSubmit, true);
+          document.removeEventListener('ui:modal', onModal);
+          done(result);
+        };
+        document.addEventListener('submit', onSubmit, true);
+        document.addEventListener('ui:modal', onModal);
+        ctx.ui.openModal(title,
+          `<form id="ed-name-form" class="ed-name-form"><input class="form-input" name="name" value="${esc(value)}" spellcheck="false" autocomplete="off" maxlength="1024" aria-label="${esc(title)}"></form>`,
+          `<button class="btn btn-ghost" onclick="UI.closeModal()">${esc(ctx.ui.t('core.action.cancel'))}</button>
+           <button class="btn btn-primary" type="submit" form="ed-name-form">${esc(okLabel)}</button>`);
+        setTimeout(() => {
+          const input = document.querySelector('#ed-name-form input');
+          if (!input) return;
+          input.focus();
+          // nome selezionato senza l'estensione, come nei file manager
+          const dot = value.lastIndexOf('.');
+          input.setSelectionRange(0, dot > 0 && !value.includes('/', dot) ? dot : value.length);
+        }, 0);
+      });
+    }
+
+    async function reloadDirs(...list) {
+      for (const dir of new Set(list)) {
+        if (dir && !expanded.has(dir)) continue;
+        try { dirs.set(dir, await api.tree(dir, false)); } catch { dirs.delete(dir); expanded.delete(dir); }
+      }
+      renderTree();
+      loadGit();
+    }
+
+    async function newEntry(type, dir) {
+      const name = await askName(t(type === 'dir' ? 'sidebar.newDirTitle' : 'sidebar.newFileTitle', { dir: dir || '/' }), '', t('sidebar.create'));
+      if (!name) return;
+      const p = dir ? `${dir}/${name}` : name;
+      try { await api.create({ path: p, type }); } catch (e) { if (!e.vault) toast(e.message, 'error'); return; }
+      // cartelle fino alla nuova voce aperte (anche quelle create con un nome come "a/b/c.ts")
+      for (let d = parentOf(p); d; d = parentOf(d)) expanded.add(d);
+      await reloadDirs('', ...expanded);
+      if (type === 'file') { targetDir = parentOf(p); openFile(p); } else targetDir = p;
+    }
+
+    async function renameEntry(from) {
+      const to = await askName(t('sidebar.renameTitle', { name: baseName(from) }), from, t('sidebar.rename'));
+      if (!to || to === from) return;
+      try { await api.rename({ from, to }); } catch (e) { if (!e.vault) toast(e.message, 'error'); return; }
+      // schede, cartelle aperte e cartella scelta seguono il nuovo percorso
+      const move = p => (under(p, from) ? to + p.slice(from.length) : p);
+      for (const tb of tabs) { tb.path = move(tb.path); tb.lang = languageOf(tb.path); }
+      for (const d of [...expanded]) if (under(d, from)) { expanded.delete(d); expanded.add(move(d)); }
+      for (const d of [...dirs.keys()]) if (d && under(d, from)) dirs.delete(d);
+      targetDir = move(targetDir);
+      for (let d = parentOf(to); d; d = parentOf(d)) expanded.add(d);
+      renderTabs(); renderEditor();
+      await reloadDirs('', ...expanded);
+    }
+
+    async function deleteEntry(p, isDir) {
+      const open = tabs.filter(tb => under(tb.path, p));
+      const msg = t(isDir ? 'sidebar.confirmDeleteDir' : 'sidebar.confirmDelete', { name: p })
+        + (open.some(dirty) ? `\n\n${t('sidebar.deleteUnsaved')}` : '');
+      if (!confirm(msg)) return;
+      try { await api.remove(p); } catch (e) { if (!e.vault) toast(e.message, 'error'); return; }
+      keepEditorState();
+      const active = tabs[current];
+      tabs = tabs.filter(tb => !under(tb.path, p));
+      current = active && tabs.includes(active) ? tabs.indexOf(active) : tabs.length ? Math.min(Math.max(current, 0), tabs.length - 1) : -1;
+      for (const d of [...expanded]) if (under(d, p)) expanded.delete(d);
+      for (const d of [...dirs.keys()]) if (d && under(d, p)) dirs.delete(d);
+      if (under(targetDir, p)) targetDir = parentOf(p);
+      renderTabs(); renderEditor();
+      toast(t('sidebar.deleted', { name: baseName(p) }), 'success');
+      await reloadDirs(parentOf(p));
+    }
+
     // ---- schede ----
 
     async function openFile(file) {
       const i = tabs.findIndex(x => x.path === file);
       if (i >= 0) { activate(i); return; }
-      const tab = { path: file, kind: 'loading', lang: languageOf(file), scroll: [0, 0], sel: [0, 0], view: 'code' };
+      const tab = { path: file, kind: 'loading', lang: languageOf(file), scroll: [0, 0], sel: [0, 0] };
       tabs.push(tab);
       activate(tabs.length - 1);
       await loadInto(tab);
@@ -393,7 +441,6 @@ export default {
       if (tab.kind === 'error') return msg(tab.error);
       if (tab.kind === 'binary') return msg(t('editor.binary', { file: name }));
       if (tab.kind === 'tooLarge') return msg(t('editor.tooLarge', { file: name, size: fmt.bytes(tab.size), limit: fmt.bytes(tab.limit) }));
-      if (tab.view === 'diff') { renderDiff(tab); renderStatus(); return; }
       body.innerHTML = `<div class="ed-code">
           <pre class="ed-gutter" aria-hidden="true"></pre>
           <div class="ed-area">
@@ -529,38 +576,14 @@ export default {
       renderTree();
     }
 
-    // ---- diff con l'ultimo commit (quello che c'è nell'editor, anche non salvato) ----
+    // ---- diff: quello della sezione Git, se installata, sul file salvato ----
 
-    function toggleDiff(tab) {
-      keepEditorState();
-      tab.view = tab.view === 'diff' ? 'code' : 'diff';
-      renderEditor();
-    }
-    async function renderDiff(tab) {
-      const body = $(ctx.root, 'body');
-      body.innerHTML = `<div class="ed-msg">${esc(t('diff.loading'))}</div>`;
-      let head;
-      try { head = await api.head(tab.path); }
-      catch (e) { if (e.vault) return; head = { error: e.message }; }
-      if (tabs[current] !== tab || tab.view !== 'diff') return;
-      const msg = text => { body.innerHTML = `<div class="ed-msg">${esc(text)}</div>`; };
-      if (head.error) return msg(head.error);
-      if (head.binary || head.tooLarge) return msg(t('diff.unavailable'));
-      // file nuovo: tutto aggiunto (senza l'ultima riga vuota dopo l'a capo finale)
-      const ops = head.tracked ? diffLines(head.content, tab.content)
-        : tab.content.replace(/\n$/, '').split('\n').map((text, i) => ({ op: 'add', a: null, b: i + 1, text }));
-      if (!ops) return msg(t('diff.tooMany'));
-      const changes = ops.filter(o => o.op !== 'eq');
-      if (!changes.length) return msg(t('diff.none'));
-      const added = changes.filter(o => o.op === 'add').length, removed = changes.length - added;
-      const line = o => `<div class="ed-dl ed-dl-${o.op}"><span class="ed-dn">${o.a ?? ''}</span><span class="ed-dn">${o.b ?? ''}</span><span class="ed-ds">${o.op === 'add' ? '+' : o.op === 'rem' ? '−' : ''}</span><span class="ed-dt">${esc(o.text) || ' '}</span></div>`;
-      body.innerHTML = `<div class="ed-diff">
-          <div class="ed-diff-head">${esc(head.tracked ? t('diff.vsHead') : t('diff.untracked'))}
-            <span class="ed-diff-add">+${fmt.number(added)}</span> <span class="ed-diff-del">−${fmt.number(removed)}</span></div>
-          ${diffHunks(ops).map(part => part.skip
-            ? `<div class="ed-dl ed-dl-skip"><span class="ed-dn"></span><span class="ed-dn"></span><span class="ed-ds"></span><span class="ed-dt">${esc(t('diff.same', { count: fmt.number(part.skip) }))}</span></div>`
-            : part.lines.map(line).join('')).join('')}
-        </div>`;
+    const DIFF_STATES = new Set(['modified', 'added', 'untracked', 'deleted', 'renamed', 'conflict']);
+    const canDiff = file => ctx.hasExtension('git') && DIFF_STATES.has(gitOf(file, false));
+    function openDiff(file) {
+      const tab = tabs.find(x => x.path === file);
+      if (tab && dirty(tab)) toast(t('diff.unsaved'), 'info');
+      ctx.open('git', { project: projectId, file });
     }
 
     function renderStatus() {
@@ -584,7 +607,7 @@ export default {
         <span>${esc(pos)}</span>
         <span>${esc(t('editor.lines', { count: fmt.number(tab.content.split('\n').length) }))}</span>
         <span>${esc(lang || t('editor.plain'))}${tab.content.length > HIGHLIGHT_MAX && tab.lang ? ` · ${esc(t('editor.noHighlight'))}` : ''}</span>
-        ${gitInfo?.repo ? `<button class="btn btn-ghost btn-sm ${tab.view === 'diff' ? 'active' : ''}" data-ed="diff" title="${esc(t(tab.view === 'diff' ? 'diff.backTitle' : 'diff.title'))}">${icon(tab.view === 'diff' ? 'file-code' : 'git-compare')} ${esc(t(tab.view === 'diff' ? 'diff.back' : 'diff.button'))}</button>` : ''}
+        ${canDiff(tab.path) ? `<button class="btn btn-ghost btn-sm" data-ed="diff" title="${esc(t('diff.title'))}">${icon('git-compare')} ${esc(t('diff.button'))}</button>` : ''}
         <button class="btn btn-ghost btn-sm" data-ed="reload" title="${esc(t('editor.reloadFromDisk'))}" aria-label="${esc(t('editor.reloadFromDisk'))}">${icon('rotate-ccw')}</button>
         <button class="btn btn-primary btn-sm" data-ed="save" title="${esc(t('editor.saveTitle'))}" ${tab.writable && dirty(tab) ? '' : 'disabled'}>${icon('save')} ${esc(t('editor.save'))}</button>`;
     }
@@ -594,7 +617,7 @@ export default {
       if (!tab) return;
       if (a === 'save') save(tab);
       else if (a === 'reload') reloadFromDisk(tab);
-      else if (a === 'diff') toggleDiff(tab);
+      else if (a === 'diff') openDiff(tab.path);
     });
 
     renderTabs();

@@ -4,6 +4,12 @@ All notable changes to the `editor` extension. The format follows [Keep a Change
 
 ## [Unreleased]
 
+### Added
+- **New files and folders, rename, delete**: buttons in the sidebar head (in the folder chosen last in the tree) and the right-click menu of files and folders. A name with `/` creates the missing folders too (`lib/util.ts`); rename also moves inside the project, never over an existing entry; deleting a folder deletes everything in it, after a confirmation that warns about unsaved changes. Open tabs follow a rename and close on delete. A link is renamed or deleted itself, never what it points to; `.git` is never touched.
+
+### Changed
+- The **Diff** button uses the Git section: it is shown only when the *Git* extension is installed and the file has changes, and opens its diff of the saved file (unified or side by side, with the whole file, the revert of blocks…). With Kelbo older than 2.56 it opens the Git section on the repository only. The diff of the editor itself, added in 1.1.0, is removed.
+
 ## [1.1.0] - 2026-12-22
 
 ### Added
