@@ -4,6 +4,12 @@ All notable changes to the `editor` extension. The format follows [Keep a Change
 
 ## [Unreleased]
 
+### Added
+- **Line operations**: Alt+↑/↓ moves the lines up or down, Shift+Alt+↑/↓ copies them above or below, Ctrl/⌘+Shift+K deletes them, Ctrl/⌘+D selects the word under the cursor and then its next occurrence; all of them undoable.
+- **Matching bracket**: the bracket next to the cursor and its partner are boxed; Ctrl/⌘+Shift+\ jumps to the partner.
+- **Changed lines in the margin**: green bars for lines added since the last commit, blue for changed lines, a red mark where lines were removed, updated while you type (also before saving); a click shows the block as it was in the commit and as it is now, with *Restore as in the commit* (undoable). New files not yet committed are marked as added.
+- **Tabs restored**: the open files of each project, the active one and the cursor and scroll positions come back after a page reload; files deleted in the meantime are left out. Only paths and positions are kept in the browser, the text is read again from disk (behind the master password, when it is set).
+
 ## [1.4.0] - 2026-12-22
 
 ### Added

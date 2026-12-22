@@ -222,7 +222,21 @@ module.exports = function createEditor(ctx) {
       if (pre && !name.startsWith(pre)) continue;
       files[name.slice(pre.length)] = statusOf(xy);
     }
-    res.json({ repo: true, branch, files });
+    const head = (await git(root, ['rev-parse', '--verify', '-q', 'HEAD']))?.trim() || null;
+    res.json({ repo: true, branch, head, files });
+  }
+
+  // GET ?path=: il file com'è nell'ultimo commit, per le righe cambiate nel margine.
+  // { tracked: false } se git non c'è, il file non è nel commit o è troppo grande o binario
+  async function headFile(req, res) {
+    const p = project(req.params.id);
+    const { root, rel } = resolve(p, req.query.path);
+    if (!rel) throw ctx.error(400, 'bad_path');
+    const size = await git(root, ['cat-file', '-s', `HEAD:./${rel}`]);
+    if (size === null || Number(size) > MAX_FILE) return res.json({ tracked: false });
+    const content = await git(root, ['show', `HEAD:./${rel}`]);
+    if (content === null || content.includes('\0')) return res.json({ tracked: false });
+    res.json({ tracked: true, content });
   }
 
   // ---- elenco dei file, ricerca, percorsi dalle uscite, formattazione ----
@@ -368,5 +382,5 @@ module.exports = function createEditor(ctx) {
   const requireVault = () => { if (ctx.vault.state() !== 'unlocked') ctx.vault.encrypt(''); };
   const locked = fn => async (req, res) => { requireVault(); return fn(req, res); };
 
-  return { handlers: { tree: locked(tree), readFile: locked(readFile), writeFile: locked(writeFile), create: locked(create), rename: locked(rename), remove: locked(remove), gitStatus: locked(gitStatus), files: locked(files), search: locked(search), locate: locked(locate), format: locked(format), highlighter } };
+  return { handlers: { tree: locked(tree), readFile: locked(readFile), writeFile: locked(writeFile), create: locked(create), rename: locked(rename), remove: locked(remove), gitStatus: locked(gitStatus), headFile: locked(headFile), files: locked(files), search: locked(search), locate: locked(locate), format: locked(format), highlighter } };
 };

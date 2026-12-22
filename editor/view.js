@@ -174,6 +174,132 @@ export function pairAction(ch, before, after) {
   return freeAfter && !/[\w\\]/.test(prev) ? 'pair' : null;
 }
 
+// ---- operazioni sulle righe ----
+
+// righe toccate dalla selezione: [from, to) senza l'a capo finale; una selezione che finisce
+// all'inizio di una riga non la prende
+function lineSpan(value, start, end) {
+  const e = end > start && value[end - 1] === '\n' ? end - 1 : end;
+  const from = value.lastIndexOf('\n', start - 1) + 1;
+  let to = value.indexOf('\n', e);
+  if (to < 0) to = value.length;
+  return { from, to: Math.max(to, from) };
+}
+// Alt+↑/↓: le righe scambiate con quella sopra o sotto. → { from, to, text, sel: [a, b] } da applicare
+export function moveLines(value, start, end, dir) {
+  const { from, to } = lineSpan(value, start, end);
+  const block = value.slice(from, to);
+  if (dir < 0) {
+    if (from === 0) return null;
+    const p = value.lastIndexOf('\n', from - 2) + 1;
+    const prev = value.slice(p, from - 1);
+    return { from: p, to, text: `${block}\n${prev}`, sel: [start - prev.length - 1, end - prev.length - 1] };
+  }
+  if (to >= value.length) return null;
+  let q = value.indexOf('\n', to + 1);
+  if (q < 0) q = value.length;
+  const next = value.slice(to + 1, q);
+  return { from, to: q, text: `${next}\n${block}`, sel: [start + next.length + 1, end + next.length + 1] };
+}
+// Maiusc+Alt+↑/↓: le righe copiate sopra o sotto, la selezione sulla copia
+export function duplicateLines(value, start, end, dir) {
+  const { from, to } = lineSpan(value, start, end);
+  const block = value.slice(from, to);
+  const shift = dir > 0 ? block.length + 1 : 0;
+  return { from, to, text: `${block}\n${block}`, sel: [start + shift, end + shift] };
+}
+// Ctrl/⌘+Maiusc+K: le righe tolte, il cursore all'inizio della riga che segue
+export function deleteLines(value, start, end) {
+  const { from, to } = lineSpan(value, start, end);
+  if (to < value.length) return { from, to: to + 1, text: '', sel: [from, from] };
+  const a = Math.max(0, from - 1);
+  const at = value.lastIndexOf('\n', a - 1) + 1;
+  return { from: a, to, text: '', sel: [Math.min(at, a), Math.min(at, a)] };
+}
+// Ctrl/⌘+D: senza selezione la parola sotto il cursore, poi la volta successiva dello stesso testo
+export function nextOccurrence(value, start, end) {
+  if (start === end) {
+    const W = /[\w$]/;
+    let a = start, b = start;
+    while (a > 0 && W.test(value[a - 1])) a--;
+    while (b < value.length && W.test(value[b])) b++;
+    return a === b ? null : [a, b];
+  }
+  const needle = value.slice(start, end);
+  let i = value.indexOf(needle, end);
+  if (i < 0) i = value.indexOf(needle);
+  return i < 0 || i === start ? null : [i, i + needle.length];
+}
+
+// ---- parentesi corrispondente ----
+
+const OPEN_OF = { ')': '(', ']': '[', '}': '{' };
+const CLOSE_OF = { '(': ')', '[': ']', '{': '}' };
+const BRACKET_SCAN = 100000; // caratteri guardati al massimo
+// Parentesi accanto al cursore (dopo, poi prima) e la sua compagna: [a, b] o null
+export function matchBracket(value, pos) {
+  for (const at of [pos, pos - 1]) {
+    const ch = value[at];
+    if (at < 0 || !ch) continue;
+    if (CLOSE_OF[ch]) {
+      const close = CLOSE_OF[ch];
+      let depth = 0;
+      for (let i = at, n = Math.min(value.length, at + BRACKET_SCAN); i < n; i++) {
+        if (value[i] === ch) depth++;
+        else if (value[i] === close && --depth === 0) return [at, i];
+      }
+      return null;
+    }
+    if (OPEN_OF[ch]) {
+      const open = OPEN_OF[ch];
+      let depth = 0;
+      for (let i = at, n = Math.max(-1, at - BRACKET_SCAN); i > n; i--) {
+        if (value[i] === ch) depth++;
+        else if (value[i] === open && --depth === 0) return [i, at];
+      }
+      return null;
+    }
+  }
+  return null;
+}
+
+// ---- righe cambiate rispetto all'ultimo commit ----
+
+const DIFF_CELLS = 4e6; // oltre (parte centrale molto cambiata): un solo blocco
+// Blocchi di righe diverse tra `a` (HEAD) e `b` (editor), con indici da 0:
+// [{ type: add|mod|gone, start, count, oldStart, oldCount }] — start/count nelle righe di b
+export function lineDiff(a, b) {
+  let pre = 0;
+  while (pre < a.length && pre < b.length && a[pre] === b[pre]) pre++;
+  let suf = 0;
+  while (suf < a.length - pre && suf < b.length - pre && a[a.length - 1 - suf] === b[b.length - 1 - suf]) suf++;
+  const n = a.length - pre - suf, m = b.length - pre - suf;
+  const hunks = [];
+  const push = (oldStart, oldCount, start, count) => {
+    if (!oldCount && !count) return;
+    hunks.push({ type: !oldCount ? 'add' : !count ? 'gone' : 'mod', start, count, oldStart, oldCount });
+  };
+  if (!n || !m || (n + 1) * (m + 1) > DIFF_CELLS) { push(pre, n, pre, m); return hunks; }
+  // sottosequenza comune più lunga sulla parte centrale
+  const w = m + 1;
+  const L = new Uint32Array((n + 1) * w);
+  for (let i = n - 1; i >= 0; i--) {
+    for (let j = m - 1; j >= 0; j--) {
+      L[i * w + j] = a[pre + i] === b[pre + j] ? L[(i + 1) * w + j + 1] + 1 : Math.max(L[(i + 1) * w + j], L[i * w + j + 1]);
+    }
+  }
+  let i = 0, j = 0, oi = 0, oj = 0;
+  while (i < n || j < m) {
+    if (i < n && j < m && a[pre + i] === b[pre + j]) {
+      push(pre + oi, i - oi, pre + oj, j - oj);
+      i++; j++; oi = i; oj = j;
+    } else if (j < m && (i >= n || L[i * w + j + 1] >= L[(i + 1) * w + j])) j++;
+    else i++;
+  }
+  push(pre + oi, i - oi, pre + oj, j - oj);
+  return hunks;
+}
+
 const HIGHLIGHT_MAX = 300 * 1024; // oltre: testo senza colori, per restare veloci
 
 export default {
@@ -233,7 +359,8 @@ export default {
     const baseName = p => p.split('/').pop();
     const api = {
       tree: (dir, prompt = true) => guarded(() => ctx.api.get(`/projects/${encodeURIComponent(projectId)}/tree?path=${encodeURIComponent(dir)}`), prompt),
-      read: file => guarded(() => ctx.api.get(`/projects/${encodeURIComponent(projectId)}/file?path=${encodeURIComponent(file)}`), true),
+      read: (file, prompt = true) => guarded(() => ctx.api.get(`/projects/${encodeURIComponent(projectId)}/file?path=${encodeURIComponent(file)}`), prompt),
+      head: file => guarded(() => ctx.api.get(`/projects/${encodeURIComponent(projectId)}/head?path=${encodeURIComponent(file)}`), false),
       write: body => guarded(() => ctx.api.put(`/projects/${encodeURIComponent(projectId)}/file`, body), true),
       git: () => guarded(() => ctx.api.get(`/projects/${encodeURIComponent(projectId)}/git`), false),
       create: body => guarded(() => ctx.api.post(`/projects/${encodeURIComponent(projectId)}/entries`, body), true),
@@ -260,7 +387,7 @@ export default {
       const saved = (() => { try { return localStorage.getItem(STORE); } catch { return null; } })();
       if (!projects.some(p => p.id === projectId)) projectId = projects.some(p => p.id === saved) ? saved : projects[0]?.id || null;
       renderProjects();
-      if (projectId && !dirs.has('')) { loadGit(); await loadDir('', false); }
+      if (projectId && !dirs.has('')) { loadGit(); await loadDir('', false); restoreTabs(); }
       else renderTree();
     }
     function renderProjects() {
@@ -290,6 +417,37 @@ export default {
       renderTabs(); renderEditor();
       loadGit();
       await loadDir('');
+      restoreTabs();
+    }
+
+    // Schede aperte di ogni progetto, riaperte al ricaricamento della pagina (nel browser solo
+    // percorsi e posizioni: il testo si rilegge dal disco)
+    const TABS_STORE = 'kelbo.editor.tabs';
+    const readTabsStore = () => { try { const v = JSON.parse(localStorage.getItem(TABS_STORE)); return v && typeof v === 'object' ? v : {}; } catch { return {}; } };
+    function persistTabs() {
+      if (!projectId || locked) return;
+      keepEditorState();
+      const all = readTabsStore();
+      const list = tabs.filter(tb => tb.kind !== 'error').slice(0, 30).map(tb => ({ p: tb.path, s: tb.sel, r: tb.scroll }));
+      if (list.length) all[projectId] = { tabs: list, current: tabs[current]?.path ?? null };
+      else delete all[projectId];
+      try { localStorage.setItem(TABS_STORE, JSON.stringify(all)); } catch { /* niente ripristino */ }
+    }
+    async function restoreTabs() {
+      const saved = readTabsStore()[projectId];
+      if (tabs.length || !Array.isArray(saved?.tabs) || !saved.tabs.length) return;
+      const id = projectId;
+      const pair = v => (Array.isArray(v) && v.length === 2 && v.every(Number.isFinite) ? v : [0, 0]);
+      tabs = saved.tabs.filter(x => typeof x?.p === 'string' && x.p).map(x => ({ path: x.p, kind: 'loading', lang: languageOf(x.p), scroll: pair(x.r), sel: pair(x.s), restored: true }));
+      current = tabs.length ? Math.max(0, tabs.findIndex(tb => tb.path === saved.current)) : -1;
+      renderTabs(); renderEditor();
+      await Promise.all(tabs.map(tb => loadInto(tb)));
+      if (id !== projectId || !tabs.some(tb => tb.gone)) return;
+      // spariti dal disco nel frattempo: via, senza messaggi
+      const cur = tabs[current];
+      tabs = tabs.filter(tb => !tb.gone);
+      current = tabs.length ? Math.max(0, tabs.indexOf(cur)) : -1;
+      renderTabs(); renderEditor(); renderTree();
     }
 
     // stato git del progetto: colori dell'albero, stato del file e diff (git assente: niente)
@@ -300,7 +458,10 @@ export default {
       try { info = await api.git(); } catch (e) { if (e.vault) return; info = { repo: false }; }
       if (seq !== gitSeq || id !== projectId) return;
       const same = JSON.stringify(info) === JSON.stringify(gitInfo);
+      const headMoved = !gitInfo || gitInfo.head !== info.head || gitInfo.repo !== info.repo;
       gitInfo = info;
+      if (headMoved) { for (const tb of tabs) delete tb.head; if (editor) ensureHead(editor.tab); }
+      else if (!same) scheduleChanges();
       gitOf = info.repo ? gitIndex(info.files) : () => null;
       if (same) return;
       renderBranch(); renderTree(); renderStatus();
@@ -434,7 +595,7 @@ export default {
     }
 
     // Scelta in una finestra di Kelbo: id del pulsante premuto, null se annullata (✕, Esc, Annulla)
-    function askChoice(title, paragraphs, buttons) {
+    function askChoice(title, paragraphs, buttons, { html = null, cancel = 'core.action.cancel' } = {}) {
       return new Promise(done => {
         let result = null;
         const onClick = e => {
@@ -452,8 +613,8 @@ export default {
         document.addEventListener('click', onClick, true);
         document.addEventListener('ui:modal', onModal);
         ctx.ui.openModal(title,
-          [].concat(paragraphs).filter(Boolean).map(p => `<p class="ed-dialog-text">${esc(p)}</p>`).join(''),
-          `<button class="btn btn-ghost" onclick="UI.closeModal()">${esc(ctx.ui.t('core.action.cancel'))}</button>
+          html ?? [].concat(paragraphs).filter(Boolean).map(p => `<p class="ed-dialog-text">${esc(p)}</p>`).join(''),
+          `<button class="btn btn-ghost" onclick="UI.closeModal()">${esc(ctx.ui.t(cancel))}</button>
            ${buttons.map(b => `<button class="btn ${b.cls || 'btn-ghost'}" data-ed-choice="${esc(b.id)}">${b.icon ? `${icon(b.icon)} ` : ''}${esc(b.label)}</button>`).join('')}`);
         // Invio sceglie il pulsante principale (l'ultimo)
         setTimeout(() => { const all = document.querySelectorAll('[data-ed-choice]'); all[all.length - 1]?.focus(); }, 0);
@@ -534,7 +695,7 @@ export default {
     }
     async function loadInto(tab) {
       try {
-        const r = await api.read(tab.path);
+        const r = await api.read(tab.path, !tab.restored);
         Object.assign(tab, { size: r.size, mtime: r.mtime, writable: r.writable !== false, formatter: !!r.formatter });
         if (r.binary) tab.kind = 'binary';
         else if (r.tooLarge) { tab.kind = 'tooLarge'; tab.limit = r.limit; }
@@ -542,8 +703,10 @@ export default {
         tab.retry = false;
       } catch (e) {
         if (e.vault) tab.retry = true; // aperto di nuovo quando si sblocca
-        else Object.assign(tab, { kind: 'error', error: e.message });
+        else Object.assign(tab, { kind: 'error', error: e.message, gone: !!tab.restored && e.status === 404 });
       }
+      if (!tab.retry) tab.restored = false;
+      delete tab.head;
       if (tabs[current] === tab) renderEditor();
       renderTabs();
     }
@@ -578,6 +741,7 @@ export default {
           ${dirty(tb) ? `<span class="ed-dot" title="${esc(t('editor.modified'))}"></span>` : ''}
           <button class="ed-tab-close" data-close="${i}" title="${esc(t('editor.close'))}" aria-label="${esc(t('editor.close'))}">${icon('x')}</button>
         </div>`).join('');
+      persistTabs();
     }
     $(ctx.root, 'tabs').addEventListener('click', e => {
       const c = e.target.closest('[data-close]');
@@ -618,14 +782,16 @@ export default {
       if (tab.kind === 'tooLarge') return msg(t('editor.tooLarge', { file: name, size: fmt.bytes(tab.size), limit: fmt.bytes(tab.limit) }));
       body.innerHTML = `<div class="ed-code">
           <pre class="ed-gutter" aria-hidden="true"></pre>
+          <pre class="ed-chg" data-role="changes"></pre>
           <div class="ed-area">
             <pre class="ed-marks" aria-hidden="true"></pre>
+            <div class="ed-brackets" aria-hidden="true"></div>
             <pre class="ed-hl hljs" aria-hidden="true"><code></code></pre>
             <textarea class="ed-input" spellcheck="false" autocapitalize="off" autocomplete="off" wrap="off" aria-label="${esc(tab.path)}" ${tab.writable ? '' : 'readonly'}></textarea>
           </div>
         </div>`;
       const ta = body.querySelector('.ed-input');
-      editor = { ta, hl: body.querySelector('.ed-hl'), code: body.querySelector('.ed-hl code'), gutter: body.querySelector('.ed-gutter'), marks: body.querySelector('.ed-marks'), tab, lines: 0 };
+      editor = { ta, hl: body.querySelector('.ed-hl'), code: body.querySelector('.ed-hl code'), gutter: body.querySelector('.ed-gutter'), marks: body.querySelector('.ed-marks'), br: body.querySelector('.ed-brackets'), chg: body.querySelector('.ed-chg'), hunks: [], tab, lines: 0 };
       ta.value = tab.content;
       paint();
       ta.setSelectionRange(tab.sel[0], tab.sel[1]);
@@ -634,6 +800,8 @@ export default {
       if (!find.open || !findEl().contains(document.activeElement)) ta.focus({ preventScroll: true });
       applyPending();
       renderStatus();
+      ensureHead(tab);
+      computeChanges();
     }
     // posizione chiesta da openFile, appena il testo è a vista
     function applyPending() {
@@ -668,11 +836,114 @@ export default {
       const col = before.length - before.lastIndexOf('\n') - 1;
       const top = line * lh;
       if (top < ta.scrollTop || top > ta.scrollTop + ta.clientHeight - lh * 2) ta.scrollTop = Math.max(0, top - ta.clientHeight / 3);
-      if (!reveal.cw) { const c = document.createElement('canvas').getContext('2d'); c.font = `${st.fontSize} ${st.fontFamily}`; reveal.cw = c.measureText('M').width || 7.5; }
-      const x = col * reveal.cw;
+      const x = col * charWidth(st);
       if (x < ta.scrollLeft || x > ta.scrollLeft + ta.clientWidth - 60) ta.scrollLeft = Math.max(0, x - ta.clientWidth / 2);
       syncScroll();
     }
+
+    function charWidth(st) {
+      if (!charWidth.cw) { const c = document.createElement('canvas').getContext('2d'); c.font = `${st.fontSize} ${st.fontFamily}`; charWidth.cw = c.measureText('M').width || 7.5; }
+      return charWidth.cw;
+    }
+
+    // ---- parentesi corrispondente: due riquadri sopra il testo ----
+
+    function paintBrackets() {
+      if (!editor) return;
+      const { ta, br } = editor;
+      const m = ta.selectionStart === ta.selectionEnd ? matchBracket(ta.value, ta.selectionStart) : null;
+      if (!m) { if (br.firstChild) br.innerHTML = ''; return; }
+      const st = getComputedStyle(ta);
+      const lh = parseFloat(st.lineHeight) || 19, cw = charWidth(st);
+      const tabSize = parseInt(st.tabSize, 10) || 4;
+      const top0 = parseFloat(st.paddingTop) || 0, left0 = parseFloat(st.paddingLeft) || 0;
+      br.innerHTML = m.map(at => {
+        const lineStart = ta.value.lastIndexOf('\n', at - 1) + 1;
+        const line = ta.value.slice(0, lineStart).split('\n').length - 1;
+        let col = 0;
+        for (let i = lineStart; i < at; i++) col = ta.value[i] === '\t' ? (Math.floor(col / tabSize) + 1) * tabSize : col + 1;
+        return `<span style="top:${top0 + line * lh}px;left:${left0 + col * cw}px;width:${cw}px;height:${lh}px"></span>`;
+      }).join('');
+      br.style.transform = `translate(${-ta.scrollLeft}px,${-ta.scrollTop}px)`;
+    }
+    function jumpBracket() {
+      const { ta } = editor;
+      const pos = ta.selectionStart;
+      const m = matchBracket(ta.value, pos);
+      if (!m) return;
+      const to = pos === m[0] || pos === m[0] + 1 ? m[1] : m[0];
+      ta.setSelectionRange(to, to);
+      reveal(to);
+      renderStatus();
+    }
+
+    // ---- righe cambiate rispetto all'ultimo commit, nel margine ----
+
+    const splitLines = text => text.split('\n').map(l => (l.endsWith('\r') ? l.slice(0, -1) : l));
+    async function ensureHead(tab) {
+      if (!gitInfo?.repo || tab.kind !== 'text' || tab.head !== undefined || tab.headLoading) return;
+      tab.headLoading = true;
+      let r;
+      try { r = await api.head(tab.path); } catch { r = { tracked: false }; }
+      tab.headLoading = false;
+      tab.head = r.tracked ? splitLines(r.content) : null;
+      if (editor?.tab === tab) computeChanges();
+    }
+    let changesTimer = null;
+    function scheduleChanges() {
+      clearTimeout(changesTimer);
+      changesTimer = setTimeout(computeChanges, 250);
+    }
+    function computeChanges() {
+      clearTimeout(changesTimer);
+      if (!editor) return;
+      const { tab } = editor;
+      const lines = splitLines(tab.content);
+      let hunks = [];
+      if (Array.isArray(tab.head)) hunks = lineDiff(tab.head, lines);
+      else if (tab.head === null && ['untracked', 'added'].includes(gitOf(tab.path, false))) hunks = [{ type: 'add', start: 0, count: lines.length, oldStart: 0, oldCount: 0 }];
+      editor.hunks = hunks;
+      const marks = new Array(lines.length).fill('');
+      hunks.forEach((h, k) => {
+        if (h.type === 'gone') { const at = Math.min(h.start, lines.length - 1); if (!marks[at]) marks[at] = `<span class="ed-chg-gone${h.start >= lines.length ? ' ed-chg-end' : ''}" data-hunk="${k}" title="${esc(t('changes.gone', { count: h.oldCount }))}"></span>`; return; }
+        const title = esc(t(h.type === 'add' ? 'changes.add' : 'changes.mod', { count: h.count }));
+        for (let i = h.start; i < h.start + h.count; i++) marks[i] = `<span class="ed-chg-${h.type}" data-hunk="${k}" title="${title}"></span>`;
+      });
+      editor.chg.innerHTML = `${marks.join('\n')}\n`;
+      editor.chg.scrollTop = editor.ta.scrollTop;
+    }
+    // un blocco: com'era nel commit e com'è ora, con il ripristino (annullabile)
+    async function openHunk(k) {
+      if (!editor) return;
+      const { tab } = editor;
+      const h = editor.hunks[k];
+      if (!h) return;
+      const now = splitLines(tab.content).slice(h.start, h.start + h.count);
+      const old = Array.isArray(tab.head) ? tab.head.slice(h.oldStart, h.oldStart + h.oldCount) : [];
+      const line = Math.min(h.start + 1, splitLines(tab.content).length);
+      const html = `<pre class="ed-hunk">${old.map(l => `<span class="ed-hunk-del">- ${esc(l)}</span>`).join('')}${now.map(l => `<span class="ed-hunk-add">+ ${esc(l)}</span>`).join('')}</pre>`;
+      const canRevert = tab.writable && Array.isArray(tab.head);
+      const choice = await askChoice(t('changes.title', { line: fmt.number(line) }), null,
+        canRevert ? [{ id: 'revert', label: t('changes.revert'), cls: 'btn-primary', icon: 'undo-2' }] : [], { html, cancel: 'core.action.close' });
+      if (choice !== 'revert' || !editor || editor.tab !== tab || editor.hunks[k] !== h) return;
+      const { ta } = editor;
+      const crlf = tab.content.includes('\r\n');
+      const raw = tab.content.split('\n');
+      const restored = old.map((l, i) => (crlf && (h.start + i < raw.length - 1 || h.start + h.count < raw.length) ? `${l}\r` : l));
+      const next = [...raw.slice(0, h.start), ...restored, ...raw.slice(h.start + h.count)].join('\n');
+      const top = ta.scrollTop, left = ta.scrollLeft;
+      ta.focus({ preventScroll: true });
+      ta.setSelectionRange(0, ta.value.length);
+      insertText(next);
+      ta.scrollTop = top; ta.scrollLeft = left;
+      goTo(h.start + 1, 1);
+      ta.scrollTop = top; syncScroll();
+      computeChanges();
+    }
+    $(ctx.root, 'body').addEventListener('click', e => {
+      const m = e.target.closest('[data-hunk]');
+      if (m && editor?.chg.contains(m)) openHunk(Number(m.dataset.hunk));
+    });
 
     // testo colorato e numeri di riga allineati alla textarea
     let paintQueued = false;
@@ -700,6 +971,8 @@ export default {
       hl.scrollTop = ta.scrollTop; hl.scrollLeft = ta.scrollLeft;
       marks.scrollTop = ta.scrollTop; marks.scrollLeft = ta.scrollLeft;
       gutter.scrollTop = ta.scrollTop;
+      editor.chg.scrollTop = ta.scrollTop;
+      if (editor.br.firstChild) editor.br.style.transform = `translate(${-ta.scrollLeft}px,${-ta.scrollTop}px)`;
     }
 
     function changed() {
@@ -708,13 +981,15 @@ export default {
       tab.content = ta.value;
       if (find.open) find.dirty = true;
       queuePaint();
+      scheduleChanges();
       if (dirty(tab) !== wasDirty) { renderTabs(); renderTree(); }
       renderStatus();
     }
     // modifica che resta nella cronologia di annulla del browser
     function insertText(text) {
       const { ta } = editor;
-      if (!document.execCommand('insertText', false, text)) ta.setRangeText(text, ta.selectionStart, ta.selectionEnd, 'end');
+      const done = text ? document.execCommand('insertText', false, text) : ta.selectionStart === ta.selectionEnd || document.execCommand('delete');
+      if (!done) ta.setRangeText(text, ta.selectionStart, ta.selectionEnd, 'end');
       changed();
     }
 
@@ -725,7 +1000,34 @@ export default {
     $(ctx.root, 'body').addEventListener('keydown', e => {
       if (!editor || e.target !== editor.ta) return;
       const { ta, tab } = editor;
+      const mod = e.ctrlKey || e.metaKey;
+      // Ctrl/⌘+D: la parola, poi la volta successiva dello stesso testo
+      if (mod && !e.shiftKey && !e.altKey && e.code === 'KeyD') {
+        e.preventDefault();
+        const r = nextOccurrence(ta.value, ta.selectionStart, ta.selectionEnd);
+        if (r) { ta.setSelectionRange(r[0], r[1]); reveal(r[0]); renderStatus(); }
+        return;
+      }
+      // Ctrl/⌘+Maiusc+\: alla parentesi corrispondente
+      if (mod && e.shiftKey && !e.altKey && (e.code === 'Backslash' || e.key === '\\' || e.key === '|')) { e.preventDefault(); jumpBracket(); return; }
       if (ta.readOnly) return;
+      const lineOp = r => {
+        if (!r) return;
+        ta.setSelectionRange(r.from, r.to);
+        insertText(r.text);
+        ta.setSelectionRange(r.sel[0], r.sel[1]);
+        reveal(r.sel[1]);
+        renderStatus();
+      };
+      // Alt+↑/↓ sposta le righe, Maiusc+Alt+↑/↓ le copia
+      if (e.altKey && !mod && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
+        e.preventDefault();
+        const dir = e.key === 'ArrowUp' ? -1 : 1;
+        lineOp((e.shiftKey ? duplicateLines : moveLines)(ta.value, ta.selectionStart, ta.selectionEnd, dir));
+        return;
+      }
+      // Ctrl/⌘+Maiusc+K: elimina le righe
+      if (mod && e.shiftKey && !e.altKey && e.code === 'KeyK') { e.preventDefault(); lineOp(deleteLines(ta.value, ta.selectionStart, ta.selectionEnd)); return; }
       if (e.key === 'Tab' && !e.ctrlKey && !e.metaKey && !e.altKey) {
         e.preventDefault();
         const unit = tab.indent || '  ';
@@ -817,7 +1119,7 @@ export default {
     };
     document.addEventListener('keydown', onKey);
     // pagina chiusa con modifiche non salvate: il browser chiede conferma
-    const onUnload = e => { if (tabs.some(dirty)) { e.preventDefault(); e.returnValue = ''; } };
+    const onUnload = e => { persistTabs(); if (tabs.some(dirty)) { e.preventDefault(); e.returnValue = ''; } };
     window.addEventListener('beforeunload', onUnload);
 
     // true se il file è salvato
@@ -1198,13 +1500,16 @@ export default {
         [`${m}+S`, t('keys.save')], [`${m}+P`, t('keys.quickOpen')], [`${m}+F`, t('keys.find')],
         [mac ? '⌥⌘F' : 'Ctrl+H', t('keys.replace')], ['F3 / Shift+F3', t('keys.next')], [`${m}+Shift+F`, t('keys.search')],
         ['Ctrl+G', t('keys.goto')], [`${m}+/`, t('keys.comment')], ['Shift+Alt+F', t('keys.format')],
-        ['Tab / Shift+Tab', t('keys.indent')],
+        ['Tab / Shift+Tab', t('keys.indent')], [mac ? '⌥↑ / ⌥↓' : 'Alt+↑ / Alt+↓', t('keys.moveLines')],
+        [mac ? '⇧⌥↑ / ⇧⌥↓' : 'Shift+Alt+↑ / ↓', t('keys.duplicateLines')], [`${m}+Shift+K`, t('keys.deleteLines')],
+        [`${m}+D`, t('keys.selectNext')], [`${m}+Shift+\\`, t('keys.bracket')],
       ];
       ctx.ui.openModal(t('keys.title'), `<table class="ed-keys">${rows.map(([k, v]) => `<tr><td><kbd>${esc(k)}</kbd></td><td>${esc(v)}</td></tr>`).join('')}</table>`,
         `<button class="btn btn-ghost" onclick="UI.closeModal()">${esc(ctx.ui.t('core.action.close'))}</button>`);
     }
 
     function renderStatus() {
+      paintBrackets();
       const el = $(ctx.root, 'status');
       const tab = tabs[current];
       if (locked) { el.innerHTML = ''; return; }
@@ -1252,7 +1557,7 @@ export default {
     this.show = () => { if (locked) { unlock(); return; } loadGit(); if (editor) editor.ta.focus({ preventScroll: true }); };
     ctx.root.addEventListener('click', e => { if (e.target.closest('[data-unlock]')) unlock(); });
     ctx.sidebar.addEventListener('click', e => { if (e.target.closest('[data-unlock]')) unlock(); });
-    this.hide = keepEditorState;
+    this.hide = () => { keepEditorState(); persistTabs(); };
     this.refresh = () => reloadTree();
     // aperta da un'altra estensione: { project, path?, line?, column? } o { file } (percorso assoluto)
     this.focus = async params => {

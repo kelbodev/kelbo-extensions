@@ -122,6 +122,25 @@
   "keys.format": "Formatta con Prettier",
   "keys.indent": "Rientro delle righe",
   "values.openPath": "Apri nell'editor",
+  "keys.moveLines": "Sposta le righe su o giù",
+  "keys.duplicateLines": "Copia le righe sopra o sotto",
+  "keys.deleteLines": "Elimina le righe",
+  "keys.selectNext": "Seleziona la parola, poi la volta successiva",
+  "keys.bracket": "Vai alla parentesi corrispondente",
+  "changes.title": "Cambiato dall'ultimo commit, riga {line}",
+  "changes.revert": "Ripristina com'era nel commit",
+  "changes.add": {
+    "one": "1 riga aggiunta dall'ultimo commit",
+    "other": "{count} righe aggiunte dall'ultimo commit"
+  },
+  "changes.mod": {
+    "one": "1 riga cambiata dall'ultimo commit",
+    "other": "{count} righe cambiate dall'ultimo commit"
+  },
+  "changes.gone": {
+    "one": "1 riga tolta qui dall'ultimo commit",
+    "other": "{count} righe tolte qui dall'ultimo commit"
+  },
   "errors.project_not_found": "Progetto non trovato: {project}",
   "errors.project_missing": "La cartella del progetto non esiste: {path}",
   "errors.bad_path": "Percorso non valido",

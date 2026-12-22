@@ -284,6 +284,20 @@ test('formattazione con il Prettier del progetto', async () => {
   }
 });
 
+test('il file com\'è nell\'ultimo commit, per le righe cambiate', async () => {
+  let r = await api('GET', '/projects/web/head?path=src%2Fa.js');
+  assert.equal(r.status, 200, r.text);
+  assert.equal(r.json.tracked, true);
+  assert.equal(typeof r.json.content, 'string');
+  r = await api('GET', '/projects/web/head?path=src%2Fnew.js'); // non ancora nel commit
+  assert.deepEqual(r.json, { tracked: false });
+  r = await api('GET', '/projects/app/head?path=README.md'); // senza git
+  assert.deepEqual(r.json, { tracked: false });
+  assert.equal((await api('GET', '/projects/web/head?path=..%2Fx')).status, 400);
+  r = await api('GET', '/projects/web/git');
+  assert.match(r.json.head, /^[0-9a-f]{40}$/);
+});
+
 test('highlight.js servito dal backend', async () => {
   const r = await api('GET', '/vendor/highlight.js');
   assert.equal(r.status, 200);
@@ -316,6 +330,30 @@ test('cerca nel file, apertura rapida, commenti, parentesi', async () => {
   assert.equal(m.pairAction("'", 'l', ' '), null); // apostrofo
   assert.equal(m.pairAction('"', '= ', ''), 'pair');
   assert.equal(m.pairAction('"', 'x', '"'), 'skip');
+});
+
+test('righe spostate, copiate, eliminate; parentesi; diff per righe', async () => {
+  const m = await import(pathToFileURL(path.join(EXT, 'view.js')).href);
+  const apply = (v, r) => v.slice(0, r.from) + r.text + v.slice(r.to);
+  const v = 'a\nbb\nccc';
+  assert.equal(apply(v, m.moveLines(v, 3, 3, -1)), 'bb\na\nccc');
+  assert.equal(apply(v, m.moveLines(v, 3, 3, 1)), 'a\nccc\nbb');
+  assert.equal(m.moveLines(v, 0, 0, -1), null);
+  assert.equal(apply(v, m.moveLines(v, 0, 5, 1)), 'ccc\na\nbb'); // selezione fino all'inizio di una riga
+  const d = m.duplicateLines(v, 3, 3, 1);
+  assert.equal(apply(v, d), 'a\nbb\nbb\nccc'); assert.deepEqual(d.sel, [6, 6]);
+  assert.equal(apply(v, m.deleteLines(v, 3, 3)), 'a\nccc');
+  assert.equal(apply(v, m.deleteLines(v, 6, 6)), 'a\nbb');
+  assert.deepEqual(m.nextOccurrence('foo bar foo', 1, 1), [0, 3]);
+  assert.deepEqual(m.nextOccurrence('foo bar foo', 0, 3), [8, 11]);
+  assert.equal(m.nextOccurrence('foo', 0, 3), null);
+  assert.deepEqual(m.matchBracket('f(a[b]c)', 1), [1, 7]);
+  assert.deepEqual(m.matchBracket('f(a[b]c)', 8), [1, 7]);
+  assert.equal(m.matchBracket('(()', 0), null);
+  assert.deepEqual(m.lineDiff(['a', 'b', 'c'], ['a', 'c']), [{ type: 'gone', start: 1, count: 0, oldStart: 1, oldCount: 1 }]);
+  assert.deepEqual(m.lineDiff(['a'], ['a', 'n']), [{ type: 'add', start: 1, count: 1, oldStart: 1, oldCount: 0 }]);
+  assert.deepEqual(m.lineDiff('a b c d e'.split(' '), 'a x c d f g'.split(' ')).map(h => [h.type, h.start, h.count]), [['mod', 1, 1], ['mod', 4, 2]]);
+  assert.deepEqual(m.lineDiff(['x'], ['x']), []);
 });
 
 test('linguaggio dal nome del file e rientro del file', async () => {

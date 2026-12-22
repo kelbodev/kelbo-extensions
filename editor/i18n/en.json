@@ -122,6 +122,25 @@
   "keys.format": "Format with Prettier",
   "keys.indent": "Indent the lines",
   "values.openPath": "Open in the editor",
+  "keys.moveLines": "Move the lines up or down",
+  "keys.duplicateLines": "Copy the lines above or below",
+  "keys.deleteLines": "Delete the lines",
+  "keys.selectNext": "Select the word, then its next occurrence",
+  "keys.bracket": "Go to the matching bracket",
+  "changes.title": "Changed since the last commit, line {line}",
+  "changes.revert": "Restore as in the commit",
+  "changes.add": {
+    "one": "1 line added since the last commit",
+    "other": "{count} lines added since the last commit"
+  },
+  "changes.mod": {
+    "one": "1 line changed since the last commit",
+    "other": "{count} lines changed since the last commit"
+  },
+  "changes.gone": {
+    "one": "1 line removed here since the last commit",
+    "other": "{count} lines removed here since the last commit"
+  },
   "errors.project_not_found": "Project not found: {project}",
   "errors.project_missing": "The project folder doesn't exist: {path}",
   "errors.bad_path": "Invalid path",

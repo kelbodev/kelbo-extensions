@@ -75,6 +75,11 @@
       },
       {
         "method": "GET",
+        "path": "/projects/:id/head",
+        "handler": "headFile"
+      },
+      {
+        "method": "GET",
         "path": "/vendor/highlight.js",
         "handler": "highlighter"
       }
