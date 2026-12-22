@@ -4,6 +4,8 @@ All notable changes to the `editor` extension. The format follows [Keep a Change
 
 ## [Unreleased]
 
+## [1.4.0] - 2026-12-22
+
 ### Added
 - **Find and replace in the file**: Ctrl/⌘+F, and Ctrl+H or ⌥⌘F with the replace row; match case, whole word and regular expression (with `$1` in the replacement); results highlighted in the text and counted, Enter / Shift+Enter or F3 / Shift+F3 to move between them, *Replace* and *Replace all* (one undo step).
 - **Quick open** (Ctrl/⌘+P or the button in the sidebar): a file of the project by name, with fuzzy matching that prefers the file name; the files are those tracked by git plus the new ones not ignored, or, without git, the folder without dependencies and builds (`node_modules`, `dist`, `vendor`…).
