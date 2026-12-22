@@ -70,3 +70,63 @@
 .ed-locked p{margin:0;max-width:320px}
 .ed-is-locked .ed-tabs{display:none}
 .ed-dialog-text{margin:0 0 8px;overflow-wrap:anywhere}
+
+/* risultati di "cerca nel file": un livello sotto il testo colorato, con le stesse misure */
+.ed-marks{position:absolute;inset:0;margin:0;padding:10px 14px;font:inherit;line-height:inherit;white-space:pre;overflow:hidden;pointer-events:none;color:transparent;tab-size:inherit;font-variant-ligatures:none;font-feature-settings:"liga" 0,"calt" 0}
+.ed-marks mark{color:transparent;background:color-mix(in srgb,var(--warning) 30%,transparent);border-radius:2px}
+.ed-marks mark.cur{background:color-mix(in srgb,var(--warning) 60%,transparent);outline:1px solid var(--warning)}
+
+/* barra cerca e sostituisci */
+.ed-find{display:flex;flex-direction:column;gap:4px;padding:6px 10px;border-bottom:1px solid var(--border);background:var(--surface);flex-shrink:0}
+.ed-find[hidden]{display:none}
+.ed-find-row{display:flex;align-items:center;gap:4px}
+.ed-find-row .form-input{flex:0 1 320px;min-width:120px;height:28px;font-family:var(--font);font-size:12.5px}
+.ed-find-pad{width:26px;flex-shrink:0}
+.ed-find-count{font-size:11.5px;color:var(--muted);min-width:76px;padding:0 6px;white-space:nowrap}
+.ed-find-count.ed-find-none{color:var(--danger)}
+.ed-opt{display:inline-flex;align-items:center;justify-content:center;width:26px;height:26px;padding:0;border:1px solid transparent;border-radius:5px;background:none;color:var(--muted);cursor:pointer;flex-shrink:0}
+.ed-opt:hover{background:var(--surface2);color:var(--text)}
+.ed-opt[aria-pressed="true"]{border-color:var(--ext-color);color:var(--text);background:color-mix(in srgb,var(--ext-color) 16%,transparent)}
+
+/* cerca nel progetto */
+.ed-search{display:flex;flex-direction:column;gap:6px;padding:6px 10px 8px;border-bottom:1px solid var(--border)}
+.ed-search[hidden]{display:none}
+.ed-search .form-input{width:100%;font-family:var(--font)}
+.ed-search-opts{display:flex;align-items:center;gap:4px}
+.ed-search-opts .btn{margin-inline-start:auto}
+.sidebar-head-actions .btn.active{border-color:var(--ext-color);color:var(--text)}
+.ed-results[hidden],.ed-tree[hidden]{display:none}
+.ed-results-sum{padding:6px 10px;font-size:11.5px;color:var(--muted)}
+.ed-res-file{display:flex;align-items:center;gap:5px;padding:6px 10px 2px;font-size:12.5px;color:var(--text);white-space:nowrap;overflow:hidden}
+.ed-res-file svg{flex-shrink:0}
+.ed-res-name{flex-shrink:0}
+.ed-res-dir{color:var(--muted);font-size:11px;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.ed-res-count{margin-inline-start:auto;font-size:11px;color:var(--muted);padding:0 6px;border-radius:9px;background:var(--surface2)}
+.ed-hit{display:flex;gap:8px;width:100%;padding:2px 10px 2px 28px;background:none;border:none;color:var(--muted);font-family:var(--font);font-size:11.5px;text-align:start;cursor:pointer;white-space:nowrap}
+.ed-hit:hover{background:var(--surface2);color:var(--text)}
+.ed-hit.active{background:color-mix(in srgb,var(--ext-color) 16%,transparent);color:var(--text)}
+.ed-hit-line{min-width:28px;text-align:end;opacity:.7;flex-shrink:0}
+.ed-hit-text{overflow:hidden;text-overflow:ellipsis}
+.ed-hit mark{background:color-mix(in srgb,var(--warning) 35%,transparent);color:var(--text);border-radius:2px}
+
+/* apertura rapida */
+.ed-qo{display:flex;flex-direction:column;gap:8px;min-width:min(560px,80vw)}
+.ed-qo .form-input{width:100%;font-family:var(--font)}
+.ed-qo-list{max-height:min(420px,55vh);overflow:auto;display:flex;flex-direction:column}
+.ed-qo-item{display:flex;align-items:center;gap:8px;padding:5px 8px;border:none;border-radius:5px;background:none;color:var(--text);font-size:12.5px;text-align:start;cursor:pointer;white-space:nowrap}
+.ed-qo-item svg{flex-shrink:0;color:var(--muted)}
+.ed-qo-item:hover,.ed-qo-item.active{background:color-mix(in srgb,var(--ext-color) 16%,transparent)}
+.ed-qo-item b{color:var(--ext-color);font-weight:600}
+.ed-qo-name{flex-shrink:0}
+.ed-qo-dir{color:var(--muted);font-size:11.5px;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.ed-qo-empty,.ed-qo-note{color:var(--muted);font-size:12px;padding:6px 8px;margin:0}
+
+/* scorciatoie */
+.ed-keys{border-collapse:collapse;font-size:13px}
+.ed-keys td{padding:4px 12px 4px 0}
+.ed-keys kbd{font-family:var(--font);font-size:12px;padding:2px 6px;border:1px solid var(--border);border-radius:4px;background:var(--surface2);white-space:nowrap}
+.sidebar-head-actions{gap:0}
+.sidebar-head-actions .btn{padding:4px 5px}
+.sidebar-head-title{flex-shrink:0}
+.ed-hit{overflow:hidden}
+.ed-hit-text{min-width:0}

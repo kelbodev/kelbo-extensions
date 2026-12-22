@@ -4,12 +4,19 @@
 // l'apertura non viene sovrascritto senza conferma. .git non si tocca.
 const fs = require('fs');
 const path = require('path');
-const { execFile } = require('child_process');
+const os = require('os');
+const { execFile, spawn } = require('child_process');
+const { Worker } = require('worker_threads');
 
 const MAX_FILE = 2 * 1024 * 1024;  // oltre: non si apre nell'editor
 const MAX_ENTRIES = 2000;          // voci di una cartella mostrate
 const HIDDEN = new Set(['.git', '.DS_Store', 'Thumbs.db']);
 const PATH_RE = /^[^\0]{0,1024}$/;
+const MAX_LIST = 50000;            // file del progetto per l'apertura rapida e la ricerca
+const SEARCH_MAX = 2000;           // risultati della ricerca nel progetto
+const SEARCH_TIMEOUT = 15000;      // poi la ricerca si ferma (anche un'espressione regolare lenta)
+// senza git: cartelle saltate nell'elenco dei file (dipendenze, build, cache)
+const SKIP_DIRS = new Set(['.git', 'node_modules', 'bower_components', 'dist', 'build', 'out', 'coverage', '.angular', '.next', '.nuxt', '.svelte-kit', '.cache', '.turbo', '.parcel-cache', 'vendor', '__pycache__', '.venv', 'venv', 'target', '.idea', '.vscode-test']);
 // nome di un file o di una cartella nuova: niente separatori né caratteri di controllo (su Windows
 // neanche quelli riservati, il punto o lo spazio finale e i nomi dei dispositivi)
 const NAME_RE = process.platform === 'win32'
@@ -149,7 +156,7 @@ module.exports = function createEditor(ctx) {
     if (isBinary(buf)) return res.json({ ...info, binary: true });
     let writable = true;
     try { fs.accessSync(real, fs.constants.W_OK); } catch { writable = false; }
-    res.json({ ...info, content: buf.toString('utf8'), writable });
+    res.json({ ...info, content: buf.toString('utf8'), writable, formatter: !!findPrettier(path.dirname(real)) });
   }
 
   function writeFile(req, res) {
@@ -218,6 +225,137 @@ module.exports = function createEditor(ctx) {
     res.json({ repo: true, branch, files });
   }
 
+  // ---- elenco dei file, ricerca, percorsi dalle uscite, formattazione ----
+
+  // File del progetto (percorsi relativi): con git quelli tracciati e i nuovi non ignorati,
+  // altrimenti la cartella senza dipendenze e build. { files, truncated }
+  async function listFiles(root) {
+    const out = await git(root, ['ls-files', '-co', '--exclude-standard', '-z']);
+    let files;
+    if (out !== null) {
+      files = out.split('\0').filter(f => f && !f.split('/').includes('.git'));
+      // tracciati ma eliminati: fuori
+      files = files.filter(f => { try { return fs.statSync(path.join(root, f)).isFile(); } catch { return false; } });
+    } else {
+      files = [];
+      const walk = (dir, rel) => {
+        let list;
+        try { list = fs.readdirSync(dir, { withFileTypes: true }); } catch { return; }
+        for (const d of list) {
+          if (files.length > MAX_LIST) return;
+          if (HIDDEN.has(d.name)) continue;
+          const r = rel ? `${rel}/${d.name}` : d.name;
+          if (d.isDirectory()) { if (!SKIP_DIRS.has(d.name)) walk(path.join(dir, d.name), r); }
+          else if (d.isFile()) files.push(r);
+        }
+      };
+      walk(root, '');
+    }
+    files.sort((a, b) => a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' }));
+    return { files: files.slice(0, MAX_LIST), truncated: files.length > MAX_LIST };
+  }
+
+  async function files(req, res) {
+    const p = project(req.params.id);
+    const { root } = resolve(p, '');
+    res.json(await listFiles(root));
+  }
+
+  // Ricerca di testo (o espressione regolare) nei file del progetto, in un worker che si ferma
+  // dopo SEARCH_TIMEOUT: { results: [{ path, line, column, length, text }], files, truncated, timedOut }
+  async function search(req, res) {
+    const p = project(req.params.id);
+    const { root } = resolve(p, '');
+    const { q, regex, matchCase, word } = req.body || {};
+    if (typeof q !== 'string' || !q || q.length > 500) throw ctx.error(400, 'bad_query');
+    let source = regex ? q : q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    if (word) source = `\\b(?:${source})\\b`;
+    const flags = `g${matchCase ? '' : 'i'}`;
+    try { new RegExp(source, flags); } catch (e) { throw ctx.error(400, 'bad_regex', { error: e.message }); }
+    const { files: list } = await listFiles(root);
+    const results = [];
+    let searched = 0, timedOut = false;
+    await new Promise(done => {
+      const w = new Worker(path.join(__dirname, 'search-worker.js'), { workerData: { root, files: list, source, flags, max: SEARCH_MAX + 1, maxFile: MAX_FILE } });
+      const timer = setTimeout(() => { timedOut = true; w.terminate(); }, SEARCH_TIMEOUT);
+      w.on('message', m => { results.push(...m.results); searched = m.searched; });
+      w.on('error', () => {});
+      w.on('exit', () => { clearTimeout(timer); done(); });
+    });
+    res.json({ results: results.slice(0, SEARCH_MAX), files: searched, truncated: results.length > SEARCH_MAX, timedOut });
+  }
+
+  // Percorso scritto in un'uscita (src/app.ts, /home/x/a.js, ~/p/b.ts, C:\x\c.cs) → progetto e
+  // percorso relativo del file, se è in un progetto: { project, path } o 404
+  function locate(req, res) {
+    const { path: text, project: preferred } = req.body || {};
+    if (typeof text !== 'string' || !text || !PATH_RE.test(text)) throw ctx.error(400, 'bad_path');
+    let target = text.startsWith('~/') ? path.join(os.homedir(), text.slice(2)) : text;
+    const projects = ctx.projects.list();
+    const real = abs => { try { return fs.realpathSync(abs); } catch { return null; } };
+    const inside = (root, abs) => abs === root || abs.startsWith(root + path.sep);
+    const found = (p, root, abs) => {
+      try { if (!fs.statSync(abs).isFile()) return null; } catch { return null; }
+      return { project: p.id, path: path.relative(root, abs).split(path.sep).join('/') };
+    };
+    if (path.isAbsolute(target) || /^[a-z]:[\\/]/i.test(target)) {
+      const abs = real(target);
+      if (abs) {
+        // il progetto più interno che lo contiene
+        const hits = projects.map(p => ({ p, root: real(p.path) })).filter(x => x.root && inside(x.root, abs)).sort((a, b) => b.root.length - a.root.length);
+        for (const h of hits) { const r = found(h.p, h.root, abs); if (r) return res.json(r); }
+      }
+    } else {
+      const parts = target.split(/[\\/]+/).filter(x => x && x !== '.');
+      if (!parts.includes('..') && !parts.includes('.git')) {
+        const order = [...projects].sort((a, b) => (b.id === preferred) - (a.id === preferred));
+        for (const p of order) {
+          const root = real(p.path);
+          const abs = root && real(path.join(root, ...parts));
+          if (abs && inside(root, abs)) { const r = found(p, root, abs); if (r) return res.json(r); }
+        }
+      }
+    }
+    throw ctx.error(404, 'not_located', { path: text });
+  }
+
+  // Prettier del progetto: node_modules/prettier dalla cartella del file in su (come npx)
+  function findPrettier(startDir) {
+    for (let dir = startDir; ; dir = path.dirname(dir)) {
+      const pkg = path.join(dir, 'node_modules', 'prettier', 'package.json');
+      try {
+        const j = JSON.parse(fs.readFileSync(pkg, 'utf8'));
+        const bin = typeof j.bin === 'string' ? j.bin : j.bin?.prettier;
+        if (bin) return { bin: path.join(path.dirname(pkg), bin), version: j.version };
+      } catch { /* qui non c'è */ }
+      if (path.dirname(dir) === dir) return null;
+    }
+  }
+
+  // POST { path, content }: il testo formattato con il Prettier e la configurazione del progetto
+  async function format(req, res) {
+    const p = project(req.params.id);
+    const { path: rel, content } = req.body || {};
+    if (typeof content !== 'string') throw ctx.error(400, 'bad_content');
+    if (Buffer.byteLength(content) > MAX_FILE) throw ctx.error(413, 'too_large', { limit: MAX_FILE });
+    const r = resolve(p, rel);
+    const prettier = findPrettier(path.dirname(r.real));
+    if (!prettier) throw ctx.error(404, 'no_prettier');
+    const out = await new Promise(done => {
+      const child = spawn(process.execPath, [prettier.bin, '--stdin-filepath', r.real], { cwd: r.root, windowsHide: true });
+      let stdout = '', stderr = '';
+      const timer = setTimeout(() => child.kill(), 30000);
+      child.stdout.setEncoding('utf8').on('data', d => { stdout += d; });
+      child.stderr.setEncoding('utf8').on('data', d => { stderr += d; });
+      child.on('error', e => { clearTimeout(timer); done({ code: -1, stderr: e.message }); });
+      child.on('close', code => { clearTimeout(timer); done({ code, stdout, stderr }); });
+      child.stdin.on('error', () => {});
+      child.stdin.end(content);
+    });
+    if (out.code !== 0) throw ctx.error(422, 'format_failed', { error: (out.stderr || '').trim().split('\n').slice(0, 6).join('\n').slice(0, 1000) });
+    res.json({ content: out.stdout, prettier: prettier.version });
+  }
+
   // highlight.js (BSD-3, vendor/): il core serve solo i file dichiarati nel manifest
   function highlighter(req, res) {
     res.type('application/javascript');
@@ -230,5 +368,5 @@ module.exports = function createEditor(ctx) {
   const requireVault = () => { if (ctx.vault.state() !== 'unlocked') ctx.vault.encrypt(''); };
   const locked = fn => async (req, res) => { requireVault(); return fn(req, res); };
 
-  return { handlers: { tree: locked(tree), readFile: locked(readFile), writeFile: locked(writeFile), create: locked(create), rename: locked(rename), remove: locked(remove), gitStatus: locked(gitStatus), highlighter } };
+  return { handlers: { tree: locked(tree), readFile: locked(readFile), writeFile: locked(writeFile), create: locked(create), rename: locked(rename), remove: locked(remove), gitStatus: locked(gitStatus), files: locked(files), search: locked(search), locate: locked(locate), format: locked(format), highlighter } };
 };

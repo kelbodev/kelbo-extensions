@@ -4,6 +4,15 @@ All notable changes to the `editor` extension. The format follows [Keep a Change
 
 ## [Unreleased]
 
+### Added
+- **Find and replace in the file**: Ctrl/⌘+F, and Ctrl+H or ⌥⌘F with the replace row; match case, whole word and regular expression (with `$1` in the replacement); results highlighted in the text and counted, Enter / Shift+Enter or F3 / Shift+F3 to move between them, *Replace* and *Replace all* (one undo step).
+- **Quick open** (Ctrl/⌘+P or the button in the sidebar): a file of the project by name, with fuzzy matching that prefers the file name; the files are those tracked by git plus the new ones not ignored, or, without git, the folder without dependencies and builds (`node_modules`, `dist`, `vendor`…).
+- **Search in the project** (Ctrl/⌘+Shift+F or the button in the sidebar): text or regular expression, match case and whole word, in the same files; results grouped by file, a click opens the file at the match. The search runs in a worker and stops after 15 seconds, so a slow regular expression cannot block Kelbo.
+- **Go to line** (Ctrl+G, `line` or `line:column`), **comment and uncomment** the lines (Ctrl/⌘+/, with the comment of the language), brackets and quotes **closed automatically** (skipped when typed again, around the selection, removed together by Backspace), Enter between two brackets indents the line in between.
+- **Format** with the project's own Prettier (`node_modules/prettier`, from the file's folder up, with the project's configuration): *Format* in the status bar or Shift+Alt+F; the text changes in the editor, undoable, and is saved when you save.
+- **Links with the other sections**: file paths in the output drawers (an Angular or TypeScript error like `src/app/app.component.ts:12:5`, a Node stack trace, `C:\x\a.cs(10,4)`) open the file at the line, with the paths of an NPM script resolved in its project (Kelbo 2.57 or later); *Open in the editor* in the Git section. Other extensions open a file with `ctx.open('editor', { project, path, line, column })` or `{ file }` with an absolute path.
+- The ⌨ button in the status bar lists the keyboard shortcuts.
+
 ## [1.3.0] - 2026-12-22
 
 ### Changed

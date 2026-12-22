@@ -50,6 +50,26 @@
       },
       {
         "method": "GET",
+        "path": "/projects/:id/files",
+        "handler": "files"
+      },
+      {
+        "method": "POST",
+        "path": "/projects/:id/search",
+        "handler": "search"
+      },
+      {
+        "method": "POST",
+        "path": "/projects/:id/format",
+        "handler": "format"
+      },
+      {
+        "method": "POST",
+        "path": "/locate",
+        "handler": "locate"
+      },
+      {
+        "method": "GET",
         "path": "/projects/:id/git",
         "handler": "gitStatus"
       },

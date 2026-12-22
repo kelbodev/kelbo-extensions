@@ -125,7 +125,7 @@ test('master password bloccata: niente cartelle, file né git; highlight.js sì'
   const l = await srv.request('POST', '/api/core/vault/lock', { body: {} });
   assert.equal(l.json?.state, 'locked', l.text);
   try {
-    for (const r of [await tree(''), await read('README.md'), await api('PUT', '/projects/app/file', { path: 'README.md', content: 'x' }), await api('GET', '/projects/app/git'), await api('POST', '/projects/app/entries', { path: 'x.txt', type: 'file' }), await api('POST', '/projects/app/rename', { from: 'README.md', to: 'R.md' }), await api('DELETE', '/projects/app/entries?path=README.md')]) {
+    for (const r of [await tree(''), await read('README.md'), await api('PUT', '/projects/app/file', { path: 'README.md', content: 'x' }), await api('GET', '/projects/app/git'), await api('POST', '/projects/app/entries', { path: 'x.txt', type: 'file' }), await api('POST', '/projects/app/rename', { from: 'README.md', to: 'R.md' }), await api('DELETE', '/projects/app/entries?path=README.md'), await api('GET', '/projects/app/files'), await api('POST', '/projects/app/search', { q: 'x' }), await api('POST', '/locate', { path: 'README.md' }), await api('POST', '/projects/app/format', { path: 'README.md', content: 'x' })]) {
       assert.equal(r.status, 423);
       assert.equal(r.json.code, 'core.vault_locked');
     }
@@ -209,11 +209,113 @@ test('nuovi file e cartelle, rinomina, eliminazione', async () => {
   }
 });
 
+test('elenco dei file: git (tracciati e nuovi, non gli ignorati) o cartella senza dipendenze', async () => {
+  let r = await api('GET', '/projects/web/files');
+  assert.equal(r.status, 200, r.text);
+  assert.deepEqual(r.json.files, ['src/a.js', 'src/new.js']);
+  fs.mkdirSync(path.join(dir, 'node_modules', 'x'), { recursive: true });
+  fs.writeFileSync(path.join(dir, 'node_modules', 'x', 'i.js'), '');
+  r = await api('GET', '/projects/app/files');
+  assert.ok(r.json.files.includes('src/app.ts') && r.json.files.includes('README.md'));
+  assert.ok(!r.json.files.some(f => f.startsWith('node_modules/') || f.startsWith('.git/')));
+  fs.rmSync(path.join(dir, 'node_modules'), { recursive: true });
+});
+
+test('cerca nel progetto: testo, parola intera, espressione regolare, maiuscole', async () => {
+  fs.writeFileSync(path.join(dir, 'src', 'find.ts'), 'const total = 1;\nconst subtotal = total + 2;\nTOTAL\n');
+  const search = body => api('POST', '/projects/app/search', body);
+  let r = await search({ q: 'total' });
+  assert.equal(r.status, 200, r.text);
+  const hits = r.json.results.filter(h => h.path === 'src/find.ts');
+  assert.deepEqual(hits.map(h => [h.line, h.column, h.length]), [[1, 7, 5], [2, 10, 5], [2, 18, 5], [3, 1, 5]]);
+  assert.equal(hits[0].text.slice(hits[0].offset, hits[0].offset + 5), 'total');
+  r = await search({ q: 'total', word: true, matchCase: true });
+  assert.deepEqual(r.json.results.filter(h => h.path === 'src/find.ts').map(h => h.line), [1, 2]);
+  r = await search({ q: 'sub\\w+', regex: true });
+  assert.deepEqual(r.json.results.map(h => h.path), ['src/find.ts']);
+  r = await search({ q: 'a.b' }); // testo, non espressione: il punto è un punto
+  assert.equal(r.json.results.length, 0);
+  assert.equal((await search({ q: '(' , regex: true })).status, 400);
+  assert.equal((await search({ q: '' })).status, 400);
+  fs.rmSync(path.join(dir, 'src', 'find.ts'));
+});
+
+test('percorsi delle uscite: relativi al progetto dell\'uscita, assoluti, con un link', async () => {
+  const loc = body => api('POST', '/locate', body);
+  let r = await loc({ path: 'src/app.ts', project: 'app' });
+  assert.deepEqual(r.json, { project: 'app', path: 'src/app.ts' });
+  r = await loc({ path: 'src/a.js' }); // trovato nel progetto che ce l'ha
+  assert.deepEqual(r.json, { project: 'web', path: 'src/a.js' });
+  r = await loc({ path: path.join(repo, 'web', 'src', 'a.js') });
+  assert.deepEqual(r.json, { project: 'web', path: 'src/a.js' });
+  assert.equal((await loc({ path: path.join(outside, 'secret.txt') })).status, 404);
+  assert.equal((await loc({ path: '../x/secret.txt', project: 'app' })).status, 404);
+  assert.equal((await loc({ path: 'nessuno.ts' })).status, 404);
+  if (!WIN) assert.equal((await loc({ path: 'link-out.txt', project: 'app' })).status, 404);
+});
+
+test('formattazione con il Prettier del progetto', async () => {
+  const at = (...p) => path.join(dir, ...p);
+  let r = await read('src/app.ts');
+  assert.equal(r.json.formatter, false);
+  assert.equal((await api('POST', '/projects/app/format', { path: 'src/app.ts', content: 'x' })).status, 404);
+  // un finto prettier: maiuscole, e errore per i file .bad
+  fs.mkdirSync(at('node_modules', 'prettier', 'bin'), { recursive: true });
+  fs.writeFileSync(at('node_modules', 'prettier', 'package.json'), JSON.stringify({ name: 'prettier', version: '9.9.9', bin: { prettier: 'bin/prettier.cjs' } }));
+  fs.writeFileSync(at('node_modules', 'prettier', 'bin', 'prettier.cjs'), `let s = ''; process.stdin.on('data', d => s += d).on('end', () => {
+    const file = process.argv[process.argv.indexOf('--stdin-filepath') + 1];
+    if (file.endsWith('.bad')) { process.stderr.write('[error] No parser could be inferred'); process.exit(2); }
+    process.stdout.write(s.toUpperCase());
+  });`);
+  fs.writeFileSync(at('x.bad'), 'x');
+  try {
+    r = await read('src/app.ts');
+    assert.equal(r.json.formatter, true);
+    r = await api('POST', '/projects/app/format', { path: 'src/app.ts', content: 'const a = 1;\n' });
+    assert.equal(r.status, 200, r.text);
+    assert.deepEqual(r.json, { content: 'CONST A = 1;\n', prettier: '9.9.9' });
+    assert.equal(fs.readFileSync(at('src', 'app.ts'), 'utf8'), 'const a: number = 1;\n'); // non salva
+    r = await api('POST', '/projects/app/format', { path: 'x.bad', content: 'x' });
+    assert.equal(r.status, 422);
+    assert.match(r.json.error, /No parser/);
+  } finally {
+    fs.rmSync(at('node_modules'), { recursive: true });
+    fs.rmSync(at('x.bad'));
+  }
+});
+
 test('highlight.js servito dal backend', async () => {
   const r = await api('GET', '/vendor/highlight.js');
   assert.equal(r.status, 200);
   assert.match(r.headers['content-type'], /javascript/);
   assert.match(r.text, /Highlight\.js v11/);
+});
+
+test('cerca nel file, apertura rapida, commenti, parentesi', async () => {
+  const m = await import(pathToFileURL(path.join(EXT, 'view.js')).href);
+  assert.deepEqual(m.findMatches('Foo foo food', 'foo').matches, [[0, 3], [4, 7], [8, 11]]);
+  assert.deepEqual(m.findMatches('Foo foo food', 'foo', { word: true, matchCase: true }).matches, [[4, 7]]);
+  assert.deepEqual(m.findMatches('a.b axb', 'a.b').matches, [[0, 3]]);
+  assert.deepEqual(m.findMatches('a.b axb', 'a.b', { regex: true }).matches, [[0, 3], [4, 7]]);
+  assert.ok(m.findMatches('x', '(', { regex: true }).error);
+  assert.equal(m.replacement('v20', 'v(\\d+)', 'w$1', { regex: true }), 'w20');
+  assert.equal(m.replacement('v20', 'v(\\d+)', 'w$1', {}), 'w$1');
+  const best = q => ['src/app/other/apple-composer.md', 'src/app/app.component.ts', 'README.md'].map(f => [f, m.fuzzyScore(q, f)]).filter(x => x[1]).sort((a, b) => b[1].score - a[1].score)[0]?.[0];
+  assert.equal(best('appcomp'), 'src/app/app.component.ts');
+  assert.equal(best('readme'), 'README.md');
+  assert.equal(m.fuzzyScore('zzz', 'a.ts'), null);
+  assert.deepEqual(m.toggleComment('a\n  b\n', 0, 4, 'javascript'), { from: 0, to: 5, text: '// a\n//   b' });
+  assert.deepEqual(m.toggleComment('  // a\n  // b', 0, 12, 'typescript'), { from: 0, to: 13, text: '  a\n  b' });
+  assert.equal(m.toggleComment('x: 1', 0, 0, 'yaml').text, '# x: 1');
+  assert.equal(m.toggleComment('<a/>', 0, 0, 'xml').text, '<!-- <a/> -->');
+  assert.equal(m.toggleComment('<!-- <a/> -->', 0, 0, 'xml').text, '<a/>');
+  assert.equal(m.toggleComment('x', 0, 0, null), null);
+  assert.equal(m.pairAction('(', 'f', ''), 'pair');
+  assert.equal(m.pairAction('(', 'f', 'x'), null);
+  assert.equal(m.pairAction(')', '(', ')'), 'skip');
+  assert.equal(m.pairAction("'", 'l', ' '), null); // apostrofo
+  assert.equal(m.pairAction('"', '= ', ''), 'pair');
+  assert.equal(m.pairAction('"', 'x', '"'), 'skip');
 });
 
 test('linguaggio dal nome del file e rientro del file', async () => {
