@@ -19,7 +19,8 @@ test('si carica senza errori', async () => {
   const ext = list.find(e => e.code === 'calculator');
   assert.ok(ext, 'estensione elencata');
   assert.notEqual(ext.state, 'disabled', ext.error);
-  assert.equal(ext.frontend.preload, true);
+  assert.equal(ext.frontend.panel, false);
+  assert.deepEqual(ext.kinds, ['addon']);
 });
 
 test('espressioni: precedenza, segni, potenze, funzioni, costanti', async () => {
@@ -66,6 +67,10 @@ test('risultato: niente residui della virgola mobile, basi per gli interi', asyn
   assert.deepEqual(radixes(255), { hex: '0xFF', bin: '0b11111111' });
   assert.deepEqual(radixes(-10), { hex: '-0xA', bin: '-0b1010' });
   assert.equal(radixes(1.5), null);
+  const { groupBits } = await load();
+  assert.equal(groupBits('0b1001111001000'), '0b1 0011 1100 1000');
+  assert.equal(groupBits('-0b1010'), '-0b1010');
+  assert.equal(groupBits('0b11111111'), '0b1111 1111');
 });
 
 test('numero cliccato: in fondo all\'espressione, con un + dopo un numero', async () => {

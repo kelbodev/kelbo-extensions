@@ -27,12 +27,12 @@
         "en": "Calculator"
       },
       "description": {
-        "it": "Calcolatrice in una finestra mobile che non blocca la pagina, da aprire al volo dall'intestazione degli output e dalla barra del database; i numeri dell'output e delle celle si mandano alla calcolatrice con un clic. Espressioni con parentesi, potenze, funzioni, esadecimale e binario, cronologia",
-        "en": "Calculator in a floating window that does not block the page, opened on the fly from the header of the outputs and from the database toolbar; numbers in the output and in the cells go to the calculator with a click. Expressions with parentheses, powers, functions, hex and binary, history"
+        "it": "Calcolatrice in una finestra mobile che non blocca la pagina, da aprire al volo dalla barra di destra, dall'intestazione degli output e dalla barra del database; i numeri degli output, delle risposte HTTP e delle celle si mandano alla calcolatrice con un clic. Espressioni con parentesi, potenze, funzioni, esadecimale e binario, cronologia",
+        "en": "Calculator in a floating window that does not block the page, opened on the fly from the right bar, the header of the outputs and the database toolbar; numbers in the outputs, the HTTP responses and the cells go to the calculator with a click. Expressions with parentheses, powers, functions, hex and binary, history"
       },
       "icon": "calculator",
       "version": "1.0.0",
-      "kelbo": "^2.53",
+      "kelbo": "^2.54",
       "kinds": [
         "component"
       ],

@@ -1,7 +1,8 @@
 // Calcolatrice: espressioni con parentesi, potenze, funzioni, esadecimale e binario, cronologia.
-// Si apre nella sezione e in una finestra mobile che non blocca la pagina; registra nel core
-// (Kelbo 2.53) uno strumento rapido (pulsante nell'intestazione degli output e nella barra del
-// database) e un'azione sui numeri (clic nell'output, tasto destro sulle celle del database).
+// Add-on del core senza pannello (Kelbo 2.54): vive in una finestra mobile che non blocca la
+// pagina, aperta dal pulsante nella barra di destra (launch) e dallo strumento rapido registrato
+// nel core (Kelbo 2.53: intestazione degli output, barra del database); i numeri dell'output,
+// delle risposte HTTP e delle celle del database ci arrivano con l'azione sui valori.
 //
 // La prima parte è il calcolo, senza DOM, esportato anche per i test.
 
@@ -160,6 +161,10 @@ function createStore() {
 
 // ---- interfaccia ----
 
+const RESULT_ROWS = [['dec', 'DEC'], ['hex', 'HEX'], ['bin', 'BIN']];
+// 0b1001111001000 → 0b1 0011 1100 1000 (solo per la lettura: si copia senza spazi)
+export const groupBits = bin => bin.replace(/^(-?0b)([01]+)$/, (_, p, d) => p + d.replace(/\B(?=(?:[01]{4})+$)/g, ' '));
+
 const KEYS = [
   ['clear', 'back', '(', ')'],
   ['7', '8', '9', '÷'],
@@ -178,11 +183,12 @@ function mountCalculator(el, ctx, store, { compact = false } = {}) {
     <div class="calc ${compact ? 'calc-compact' : ''}">
       <input class="form-input calc-input" data-role="expr" spellcheck="false" autocomplete="off">
       <div class="calc-result">
-        <span class="calc-value" data-role="value"></span>
-        <span class="calc-radix" data-role="radix"></span>
-        <span class="calc-result-actions">
-          <button class="btn btn-ghost btn-sm" data-calc="copy"></button>
-        </span>
+        <div class="calc-error" data-role="error" hidden></div>
+        ${RESULT_ROWS.map(([base, label]) => `<div class="calc-row calc-row-${base}" data-row="${base}" hidden>
+          <span class="calc-row-label">${label}</span>
+          <span class="calc-row-value" data-value="${base}"></span>
+          <button class="btn btn-ghost btn-sm" data-copy="${base}"></button>
+        </div>`).join('')}
       </div>
       <div class="calc-keys">${KEYS.map(row => row.map(k => {
         if (k === 'clear') return `<button class="calc-key calc-key-fn" data-key="clear">C</button>`;
@@ -198,20 +204,22 @@ function mountCalculator(el, ctx, store, { compact = false } = {}) {
       </div>
     </div>`;
   const input = el.querySelector('[data-role="expr"]');
-  const valueEl = el.querySelector('[data-role="value"]');
-  const radixEl = el.querySelector('[data-role="radix"]');
+  const errorEl = el.querySelector('[data-role="error"]');
   const historyEl = el.querySelector('[data-role="history"]');
-  const copyBtn = el.querySelector('[data-calc="copy"]');
   const clearHistoryBtn = el.querySelector('[data-calc="clear-history"]');
-  let current = null;
+  let current = null;   // risultato decimale, riusabile in un'espressione
+  let copies = {};      // testo da copiare per riga: dec, hex, bin
 
   function texts() {
     input.placeholder = t('input.placeholder');
     input.setAttribute('aria-label', t('input.label'));
     input.title = t('help.title');
-    copyBtn.innerHTML = icon('copy');
-    copyBtn.title = t('result.copy');
-    copyBtn.setAttribute('aria-label', t('result.copy'));
+    for (const [base] of RESULT_ROWS) {
+      const b = el.querySelector(`[data-copy="${base}"]`);
+      b.innerHTML = icon('copy');
+      b.title = t(`result.copy.${base}`);
+      b.setAttribute('aria-label', t(`result.copy.${base}`));
+    }
     el.querySelector('[data-key="clear"]').title = t('key.clear');
     el.querySelector('[data-key="back"]').title = t('key.back');
     el.querySelector('[data-key="equals"]').title = t('key.equals');
@@ -227,21 +235,26 @@ function mountCalculator(el, ctx, store, { compact = false } = {}) {
       if (atEnd) input.setSelectionRange(input.value.length, input.value.length);
     }
     current = null;
-    valueEl.classList.remove('calc-error');
-    radixEl.textContent = '';
+    copies = {};
+    errorEl.hidden = true;
     try {
       const v = evaluate(state.expr);
       if (v !== null) {
         current = formatResult(v);
-        valueEl.textContent = `= ${current}`;
+        copies.dec = current;
         const r = radixes(Number(current));
-        if (r && Math.abs(Number(current)) > 1) radixEl.textContent = `${r.hex} · ${r.bin.length > 34 ? `${r.bin.slice(0, 33)}…` : r.bin}`;
-      } else valueEl.textContent = '';
+        if (r) { copies.hex = r.hex; copies.bin = r.bin; }
+      }
     } catch (e) {
-      valueEl.textContent = e instanceof CalcError ? t(e.key, e.params) : t('error.syntax');
-      valueEl.classList.add('calc-error');
+      errorEl.textContent = e instanceof CalcError ? t(e.key, e.params) : t('error.syntax');
+      errorEl.hidden = false;
     }
-    copyBtn.disabled = current === null;
+    // una riga per base, senza andare a capo (scorre se è lunga); il binario a gruppi di 4 cifre
+    for (const [base] of RESULT_ROWS) {
+      const row = el.querySelector(`[data-row="${base}"]`);
+      row.hidden = copies[base] === undefined;
+      if (!row.hidden) row.querySelector('.calc-row-value').textContent = base === 'bin' ? groupBits(copies[base]) : copies[base];
+    }
     historyEl.innerHTML = state.history.length
       ? state.history.map((h, i) => `<button class="calc-history-item" data-history="${i}" title="${esc(t('history.reuse', { expr: h.expr }))}"><span class="calc-history-expr">${esc(h.expr)}</span><span class="calc-history-result">= ${esc(h.result)}</span></button>`).join('')
       : `<div class="calc-history-empty">${esc(t('history.empty'))}</div>`;
@@ -285,9 +298,12 @@ function mountCalculator(el, ctx, store, { compact = false } = {}) {
       return;
     }
     const action = e.target.closest('[data-calc]')?.dataset.calc;
-    if (action === 'copy' && current !== null) {
-      navigator.clipboard?.writeText(current).then(() => ctx.ui.toast(t('result.copied', { value: current })));
-    } else if (action === 'clear-history') store.clearHistory();
+    const copy = e.target.closest('[data-copy]')?.dataset.copy;
+    if (copy && copies[copy] !== undefined) {
+      const text = copies[copy];
+      navigator.clipboard?.writeText(text).then(() => ctx.ui.toast(t('result.copied', { value: text })));
+    }
+    if (action === 'clear-history') store.clearHistory();
     const h = e.target.closest('[data-history]');
     if (h) {
       const item = store.state.history[Number(h.dataset.history)];
@@ -333,7 +349,6 @@ function createFloatingWindow(ctx, store) {
     win.innerHTML = `
       <div class="calc-float-head" data-role="drag">
         <span class="calc-float-title">${icon('calculator')} <span data-role="title"></span></span>
-        <button class="btn btn-ghost btn-sm" data-float="panel"></button>
         <button class="btn btn-ghost btn-sm" data-float="close"></button>
       </div>
       <div class="calc-float-body"></div>`;
@@ -342,7 +357,6 @@ function createFloatingWindow(ctx, store) {
     texts();
 
     win.querySelector('[data-float="close"]').addEventListener('click', close);
-    win.querySelector('[data-float="panel"]').addEventListener('click', () => { close(); ctx.open(ctx.code); });
     win.addEventListener('keydown', e => { if (e.key === 'Escape') { e.stopPropagation(); close(); } });
 
     const head = win.querySelector('[data-role="drag"]');
@@ -370,7 +384,7 @@ function createFloatingWindow(ctx, store) {
     if (!win) return;
     win.setAttribute('aria-label', ctx.t('window.title'));
     win.querySelector('[data-role="title"]').textContent = ctx.t('window.title');
-    for (const [act, key, ic] of [['panel', 'window.panel', 'panel-right-open'], ['close', 'window.close', 'x']]) {
+    for (const [act, key, ic] of [['close', 'window.close', 'x']]) {
       const b = win.querySelector(`[data-float="${act}"]`);
       b.innerHTML = icon(ic);
       b.title = ctx.t(key);
@@ -407,29 +421,26 @@ function createFloatingWindow(ctx, store) {
 export default {
   mount(ctx) {
     const store = createStore();
-    const panelCalc = mountCalculator(ctx.root.querySelector('[data-role="calc"]'), ctx, store);
     const floating = createFloatingWindow(ctx, store);
     const offs = [];
 
     // pulsante negli output e nelle barre delle altre estensioni: apre o chiude la finestra
-    const addTool = () => ctx.ui.tools?.add({
-      id: 'open', icon: 'calculator', title: ctx.t('tool.title'),
-      action: () => (floating.isOpen() ? floating.close() : floating.open()),
-    });
+    const toggle = () => (floating.isOpen() ? floating.close() : floating.open());
+    const addTool = () => ctx.ui.tools?.add({ id: 'open', icon: 'calculator', title: ctx.t('tool.title'), action: toggle });
     // un numero cliccato va in fondo all'espressione (aprendo la finestra se serve)
     const addValue = () => ctx.ui.values?.add({
       id: 'append', kind: 'number', icon: 'calculator', label: ctx.t('value.add'),
       action: value => {
         store.setExpr(appendValue(store.state.expr, value));
-        if (!ctx.isActive()) floating.open();
-        else panelCalc.focus();
+        floating.open();
       },
     });
     const register = () => { for (const off of offs.splice(0)) off?.(); offs.push(addTool(), addValue()); };
     register();
 
-    this.show = () => { floating.close(); panelCalc.focus(); };
-    this.languageChanged = () => { register(); panelCalc.languageChanged(); floating.languageChanged(); };
-    this.unmount = () => { for (const off of offs.splice(0)) off?.(); floating.close(); panelCalc.destroy(); };
+    // pulsante dell'estensione (barra di destra, header o tab) e ctx.open('calculator') delle altre
+    this.launch = toggle;
+    this.languageChanged = () => { register(); floating.languageChanged(); };
+    this.unmount = () => { for (const off of offs.splice(0)) off?.(); floating.close(); };
   },
 };
