@@ -1,0 +1,24 @@
+{
+  "name": {
+    "it": "Calcolatrice",
+    "en": "Calculator"
+  },
+  "code": "calculator",
+  "version": "1.0.0",
+  "kelbo": "^2.53",
+  "devdock": "^2.53",
+  "description": {
+    "it": "Calcolatrice in una finestra mobile che non blocca la pagina, da aprire al volo dall'intestazione degli output e dalla barra del database; i numeri dell'output e delle celle si mandano alla calcolatrice con un clic. Espressioni con parentesi, potenze, funzioni, esadecimale e binario, cronologia",
+    "en": "Calculator in a floating window that does not block the page, opened on the fly from the header of the outputs and from the database toolbar; numbers in the output and in the cells go to the calculator with a click. Expressions with parentheses, powers, functions, hex and binary, history"
+  },
+  "color": "#38bdf8",
+  "icon": "calculator",
+  "position": "sidebar",
+  "order": 82,
+  "frontend": {
+    "html": "view.html",
+    "js": "view.js",
+    "css": "style.css",
+    "preload": true
+  }
+}
