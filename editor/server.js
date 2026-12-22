@@ -4,6 +4,7 @@
 // l'apertura non viene sovrascritto senza conferma.
 const fs = require('fs');
 const path = require('path');
+const { execFile } = require('child_process');
 
 const MAX_FILE = 2 * 1024 * 1024;  // oltre: non si apre nell'editor
 const MAX_ENTRIES = 2000;          // voci di una cartella mostrate
@@ -87,6 +88,66 @@ module.exports = function createEditor(ctx) {
     res.json({ path: r.rel, size: after.size, mtime: after.mtimeMs });
   }
 
+  // ---- git: stato dei file e contenuto dell'ultimo commit ----
+
+  // git nella cartella del progetto; null se git manca o la cartella non è in un repository
+  function git(cwd, args, { maxBuffer = 16 * 1024 * 1024, encoding = 'utf8' } = {}) {
+    return new Promise(resolve => {
+      execFile('git', ['-c', 'core.quotepath=off', '--no-optional-locks', ...args], { cwd, maxBuffer, encoding, windowsHide: true, timeout: 20000 },
+        (err, stdout) => resolve(err ? null : stdout));
+    });
+  }
+
+  // X/Y di git status → uno stato per il colore
+  function statusOf(xy) {
+    if (xy === '??') return 'untracked';
+    if (xy === '!!') return 'ignored';
+    if (xy.includes('U') || xy === 'AA' || xy === 'DD') return 'conflict';
+    if (xy.includes('D')) return 'deleted';
+    if (xy[0] === 'A') return 'added';
+    if (xy.includes('R') || xy.includes('C')) return 'renamed';
+    return 'modified';
+  }
+
+  // { repo, branch, files: { <percorso nel progetto>: stato } }; le cartelle non tracciate o
+  // ignorate per intero finiscono con "/"
+  async function gitStatus(req, res) {
+    const p = project(req.params.id);
+    const { root } = resolve(p, '');
+    const prefix = await git(root, ['rev-parse', '--show-prefix']);
+    if (prefix === null) return res.json({ repo: false });
+    const pre = prefix.trim();
+    const out = await git(root, ['status', '--porcelain', '-b', '-z', '--ignored=matching', '--', '.']);
+    if (out === null) return res.json({ repo: false });
+    const fields = out.split('\0');
+    let branch = null;
+    if (fields[0]?.startsWith('## ')) branch = fields.shift().slice(3).split('...')[0].replace(/^No commits yet on /, '');
+    const files = {};
+    for (let i = 0; i < fields.length; i++) {
+      const f = fields[i];
+      if (!f) continue;
+      const xy = f.slice(0, 2);
+      const name = f.slice(3);
+      if (/[RC]/.test(xy)) i++; // rinomina: segue il percorso di prima
+      // percorsi del repository → percorsi del progetto (che può esserne una sottocartella)
+      if (pre && !name.startsWith(pre)) continue;
+      files[name.slice(pre.length)] = statusOf(xy);
+    }
+    res.json({ repo: true, branch, files });
+  }
+
+  // contenuto del file nell'ultimo commit, per il diff con quello nell'editor
+  async function gitHead(req, res) {
+    const p = project(req.params.id);
+    const { root, rel } = resolve(p, req.query.path || '');
+    if (!rel) throw ctx.error(400, 'bad_path');
+    const buf = await git(root, ['show', `HEAD:./${rel}`], { encoding: 'buffer', maxBuffer: MAX_FILE + 1 });
+    if (buf === null) return res.json({ path: rel, tracked: false });
+    if (buf.length > MAX_FILE) return res.json({ path: rel, tracked: true, tooLarge: true });
+    if (isBinary(buf)) return res.json({ path: rel, tracked: true, binary: true });
+    res.json({ path: rel, tracked: true, content: buf.toString('utf8') });
+  }
+
   // highlight.js (BSD-3, vendor/): il core serve solo i file dichiarati nel manifest
   function highlighter(req, res) {
     res.type('application/javascript');
@@ -94,5 +155,10 @@ module.exports = function createEditor(ctx) {
     res.sendFile(path.join(__dirname, 'vendor', 'highlight.min.js'));
   }
 
-  return { handlers: { tree, readFile, writeFile, highlighter } };
+  // Cartelle, file e git solo con la master password sbloccata: con il vault bloccato (o da
+  // creare) il 423 del core, che il frontend gestisce chiedendo la password
+  const requireVault = () => { if (ctx.vault.state() !== 'unlocked') ctx.vault.encrypt(''); };
+  const locked = fn => async (req, res) => { requireVault(); return fn(req, res); };
+
+  return { handlers: { tree: locked(tree), readFile: locked(readFile), writeFile: locked(writeFile), gitStatus: locked(gitStatus), gitHead: locked(gitHead), highlighter } };
 };

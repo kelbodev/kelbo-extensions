@@ -48,3 +48,36 @@
 .ed-hl .hljs-attr,.ed-hl .hljs-attribute,.ed-hl .hljs-property,.ed-hl .hljs-name,.ed-hl .hljs-tag{color:var(--code-key)}
 .ed-hl .hljs-variable,.ed-hl .hljs-template-variable,.ed-hl .hljs-params,.ed-hl .hljs-subst{color:var(--code-variable)}
 .ed-hl .hljs-deletion{color:var(--danger,#f85149)}
+
+/* git: colore dei file e delle cartelle per stato, come nella sezione Git */
+.ed-git-modified,.ed-git-modified.ed-node{color:var(--warning)}
+.ed-git-added,.ed-git-untracked,.ed-git-added.ed-node,.ed-git-untracked.ed-node{color:var(--success)}
+.ed-git-deleted,.ed-git-conflict,.ed-git-deleted.ed-node,.ed-git-conflict.ed-node{color:var(--danger)}
+.ed-git-renamed,.ed-git-renamed.ed-node{color:var(--purple)}
+.ed-git-ignored.ed-node{opacity:.5}
+.ed-branch{display:flex;align-items:center;gap:5px;padding:6px 2px 0;font-size:11.5px;color:var(--muted);font-family:var(--font);overflow:hidden;white-space:nowrap}
+.ed-branch span{overflow:hidden;text-overflow:ellipsis}
+.ed-git-badge{font-size:11px;padding:1px 6px;border:1px solid currentColor;border-radius:10px;flex-shrink:0}
+.ed-git-badge.ed-git-ignored{color:var(--muted)}
+
+/* diff con l'ultimo commit */
+.ed-diff{flex:1;min-height:0;overflow:auto;background:var(--bg);font-family:var(--font);font-size:12.5px;line-height:1.55;padding-bottom:12px}
+.ed-diff-head{position:sticky;top:0;z-index:1;padding:6px 14px;background:var(--surface);border-bottom:1px solid var(--border);font-family:var(--sans);font-size:12px;color:var(--muted)}
+.ed-diff-add{color:var(--success);font-family:var(--font)}
+.ed-diff-del{color:var(--danger);font-family:var(--font)}
+.ed-dl{display:flex;white-space:pre;min-width:max-content}
+.ed-dn{width:48px;flex-shrink:0;text-align:end;padding-inline-end:8px;color:var(--muted);opacity:.6;user-select:none}
+.ed-ds{width:18px;flex-shrink:0;text-align:center;user-select:none}
+.ed-dt{padding-inline-end:14px}
+.ed-dl-add{background:color-mix(in srgb,var(--diff-add) 14%,transparent)}
+.ed-dl-add .ed-ds{color:var(--success)}
+.ed-dl-rem{background:color-mix(in srgb,var(--diff-del) 14%,transparent)}
+.ed-dl-rem .ed-ds{color:var(--danger)}
+.ed-dl-skip{color:var(--muted);background:var(--surface);font-family:var(--sans);font-size:11.5px;margin:4px 0}
+.btn.active{border-color:var(--ext-color);color:var(--text)}
+
+/* master password bloccata */
+.ed-locked{margin:auto;padding:24px 14px;display:flex;flex-direction:column;align-items:center;gap:10px;text-align:center;color:var(--muted);font-size:12.5px}
+.ed-locked > svg{width:22px;height:22px}
+.ed-locked p{margin:0;max-width:320px}
+.ed-is-locked .ed-tabs{display:none}

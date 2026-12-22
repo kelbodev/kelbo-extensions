@@ -18,10 +18,36 @@
   "backend": {
     "module": "server.js",
     "routes": [
-      { "method": "GET", "path": "/projects/:id/tree", "handler": "tree" },
-      { "method": "GET", "path": "/projects/:id/file", "handler": "readFile" },
-      { "method": "PUT", "path": "/projects/:id/file", "handler": "writeFile" },
-      { "method": "GET", "path": "/vendor/highlight.js", "handler": "highlighter" }
+      {
+        "method": "GET",
+        "path": "/projects/:id/tree",
+        "handler": "tree"
+      },
+      {
+        "method": "GET",
+        "path": "/projects/:id/file",
+        "handler": "readFile"
+      },
+      {
+        "method": "PUT",
+        "path": "/projects/:id/file",
+        "handler": "writeFile"
+      },
+      {
+        "method": "GET",
+        "path": "/projects/:id/git",
+        "handler": "gitStatus"
+      },
+      {
+        "method": "GET",
+        "path": "/projects/:id/git/head",
+        "handler": "gitHead"
+      },
+      {
+        "method": "GET",
+        "path": "/vendor/highlight.js",
+        "handler": "highlighter"
+      }
     ]
   },
   "frontend": {

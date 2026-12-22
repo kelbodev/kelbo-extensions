@@ -5,11 +5,13 @@ const assert = require('node:assert/strict');
 const fs = require('fs');
 const path = require('path');
 const { pathToFileURL } = require('url');
+const { execFileSync } = require('child_process');
 const { startServer, tmpDir, i18nProblems } = require('kelbo/testkit');
 
 const EXT = path.join(__dirname, '..');
 const WIN = process.platform === 'win32';
-let srv, dir, outside;
+let srv, dir, outside, repo;
+const g = (...args) => execFileSync('git', args, { cwd: repo, stdio: 'pipe' });
 const api = (m, p, body) => srv.request(m, `/api/ext/editor${p}`, body !== undefined ? { body } : {});
 const tree = p => api('GET', `/projects/app/tree?path=${encodeURIComponent(p)}`);
 const read = p => api('GET', `/projects/app/file?path=${encodeURIComponent(p)}`);
@@ -26,9 +28,30 @@ before(async () => {
   fs.writeFileSync(path.join(dir, 'big.log'), 'x'.repeat(2 * 1024 * 1024 + 1));
   fs.writeFileSync(path.join(outside, 'secret.txt'), 'segreto\n');
   if (!WIN) fs.symlinkSync(path.join(outside, 'secret.txt'), path.join(dir, 'link-out.txt'));
-  srv = await startServer({ projects: [{ id: 'app', label: 'App', path: dir }] }, { install: [EXT] });
+  // repository git: un file modificato, uno nuovo, uno eliminato, uno ignorato; "web" è un progetto
+  // in una sua sottocartella
+  repo = tmpDir('kelbo-editor-git-');
+  g('init', '-q', '-b', 'main');
+  g('config', 'user.email', 'test@example.invalid'); g('config', 'user.name', 'Test');
+  fs.mkdirSync(path.join(repo, 'web', 'src'), { recursive: true });
+  fs.writeFileSync(path.join(repo, 'web', 'src', 'a.js'), 'uno\ndue\ntre\n');
+  fs.writeFileSync(path.join(repo, 'web', 'src', 'gone.js'), 'x\n');
+  fs.writeFileSync(path.join(repo, 'root.txt'), 'r\n');
+  fs.writeFileSync(path.join(repo, '.gitignore'), 'dist/\n');
+  g('add', '.'); g('commit', '-q', '-m', 'primo');
+  fs.writeFileSync(path.join(repo, 'web', 'src', 'a.js'), 'uno\nDUE\ntre\n');
+  fs.writeFileSync(path.join(repo, 'web', 'src', 'new.js'), 'n\n');
+  fs.rmSync(path.join(repo, 'web', 'src', 'gone.js'));
+  fs.mkdirSync(path.join(repo, 'web', 'dist'));
+  fs.writeFileSync(path.join(repo, 'web', 'dist', 'out.js'), 'o\n');
+  srv = await startServer({ projects: [{ id: 'app', label: 'App', path: dir }, { id: 'web', label: 'Web', path: path.join(repo, 'web') }] }, { install: [EXT] });
+  // senza master password: tutto 423 (vault da creare)
+  const r = await tree('');
+  assert.equal(r.status, 423);
+  assert.equal(r.json.code, 'core.vault_missing');
+  await srv.request('POST', '/api/core/vault/init', { body: { password: 'master-password-ed' } });
 });
-after(async () => { await srv?.stop(); fs.rmSync(dir, { recursive: true, force: true }); fs.rmSync(outside, { recursive: true, force: true }); });
+after(async () => { await srv?.stop(); for (const d of [dir, outside, repo]) fs.rmSync(d, { recursive: true, force: true }); });
 
 test('traduzioni', () => assert.deepEqual(i18nProblems(EXT), []));
 
@@ -96,6 +119,57 @@ test('salvataggio: sul posto, conflitto se cambiato sul disco, solo file esisten
   assert.ok(!fs.existsSync(path.join(dir, 'nuovo.txt')));
   assert.equal((await api('PUT', '/projects/app/file', { path: 'src', content: 'x' })).status, 400);
   assert.equal((await api('PUT', '/projects/app/file', { path: 'README.md', content: 5 })).status, 400);
+});
+
+test('master password bloccata: niente cartelle, file né git; highlight.js sì', async () => {
+  const l = await srv.request('POST', '/api/core/vault/lock', { body: {} });
+  assert.equal(l.json?.state, 'locked', l.text);
+  try {
+    for (const r of [await tree(''), await read('README.md'), await api('PUT', '/projects/app/file', { path: 'README.md', content: 'x' }), await api('GET', '/projects/app/git'), await api('GET', '/projects/app/git/head?path=README.md')]) {
+      assert.equal(r.status, 423);
+      assert.equal(r.json.code, 'core.vault_locked');
+    }
+    assert.equal((await api('GET', '/vendor/highlight.js')).status, 200);
+  } finally {
+    const u = await srv.request('POST', '/api/core/vault/unlock', { body: { password: 'master-password-ed' } });
+    assert.equal(u.status, 200, u.text);
+  }
+  assert.equal((await tree('')).status, 200);
+});
+
+test('git: stato dei file nel progetto (sottocartella del repository) e file dell\'ultimo commit', async () => {
+  let r = await api('GET', '/projects/web/git');
+  assert.equal(r.status, 200, r.text);
+  assert.equal(r.json.repo, true);
+  assert.equal(r.json.branch, 'main');
+  assert.deepEqual(r.json.files, { 'src/a.js': 'modified', 'src/gone.js': 'deleted', 'src/new.js': 'untracked', 'dist/': 'ignored' });
+  r = await api('GET', '/projects/web/git/head?path=src%2Fa.js');
+  assert.deepEqual(r.json, { path: 'src/a.js', tracked: true, content: 'uno\ndue\ntre\n' });
+  r = await api('GET', '/projects/web/git/head?path=src%2Fnew.js');
+  assert.equal(r.json.tracked, false);
+  assert.equal((await api('GET', '/projects/web/git/head?path=..%2Froot.txt')).status, 400);
+  // non è un repository
+  r = await api('GET', '/projects/app/git');
+  assert.deepEqual(r.json, { repo: false });
+});
+
+test('diff a righe e stato delle cartelle', async () => {
+  const { diffLines, diffHunks, gitIndex } = await import(pathToFileURL(path.join(EXT, 'view.js')).href);
+  const ops = diffLines('a\nb\nc\nd', 'a\nB\nc\nd\ne');
+  assert.deepEqual(ops.map(o => `${o.op}:${o.a ?? '-'}:${o.b ?? '-'}:${o.text}`), ['eq:1:1:a', 'rem:2:-:b', 'add:-:2:B', 'eq:3:3:c', 'eq:4:4:d', 'add:-:5:e']);
+  assert.deepEqual(diffLines('', 'x').filter(o => o.op !== 'eq').map(o => o.op), ['rem', 'add']);
+  assert.equal(diffLines('x\ny', 'x\ny').every(o => o.op === 'eq'), true);
+  const long = Array.from({ length: 30 }, (_, i) => `r${i}`);
+  const changed = [...long]; changed[15] = 'X';
+  const parts = diffHunks(diffLines(long.join('\n'), changed.join('\n')), 3);
+  assert.deepEqual(parts.map(p => p.skip ?? p.lines.length), [12, 8, 11]);
+  const of = gitIndex({ 'src/a.js': 'modified', 'src/b/new.js': 'untracked', 'dist/': 'ignored' });
+  assert.equal(of('src/a.js', false), 'modified');
+  assert.equal(of('src', true), 'modified');
+  assert.equal(of('src/b', true), 'untracked');
+  assert.equal(of('dist', true), 'ignored');
+  assert.equal(of('dist/x.js', false), 'ignored');
+  assert.equal(of('README.md', false), null);
 });
 
 test('highlight.js servito dal backend', async () => {

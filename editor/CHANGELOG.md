@@ -4,6 +4,13 @@ All notable changes to the `editor` extension. The format follows [Keep a Change
 
 ## [Unreleased]
 
+### Added
+- **Git**: in the sidebar the branch of the project, and files and folders coloured by their state, with the same colours as the Git section (modified, added, untracked, deleted, renamed, in conflict; ignored ones dimmed). A folder takes the colour of the most important change inside it; the project can be a subfolder of the repository. The state is read again on save, on ↻, when returning to the section and every 15 seconds while it is shown; the state of the open file is in the status bar.
+- **Diff** button in the status bar: the differences between the last commit and the text in the editor, unsaved changes included, with the old and new line numbers and 3 unchanged lines around each change; a file not in the last commit is shown as all new.
+
+### Changed
+- The editor is behind the **master password**: folders, files and git need the vault unlocked, and Kelbo asks for the password when the section is opened. When the vault locks (by hand or after the inactivity timeout) the tree, the tabs and the text are hidden until it is unlocked again; unsaved changes stay.
+
 ## [1.0.0] - 2026-12-22
 
 ### Added
