@@ -300,7 +300,7 @@
         "en": "Scripts in the projects' bin, scripts, tools… folders (JavaScript, TypeScript, shell, fish, PowerShell) run as tracked processes, with their output in the bottom panel"
       },
       "icon": "scroll-text",
-      "version": "1.6.2",
+      "version": "1.6.3",
       "kelbo": "^2.26",
       "kinds": [
         "component"
