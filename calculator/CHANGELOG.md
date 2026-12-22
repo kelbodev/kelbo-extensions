@@ -4,6 +4,8 @@ All notable changes to the `calculator` extension. The format follows [Keep a Ch
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-22
+
 ### Changed
 - An **add-on of the core** (Kelbo 2.54): no section of its own any more. The calculator button in the right bar (or wherever the extension is moved) opens and closes the floating window, like the button in the outputs; the Extensions panel tags it as *add-on*.
 - The result is shown on three lines, **decimal**, **hex** and **binary** (grouped by four digits), each with its own copy button, instead of one line that wrapped; hex and binary for every integer, 0 and 1 included.
