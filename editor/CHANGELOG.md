@@ -4,6 +4,8 @@ All notable changes to the `editor` extension. The format follows [Keep a Change
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-22
+
 ### Added
 - **New files and folders, rename, delete**: buttons in the sidebar head (in the folder chosen last in the tree) and the right-click menu of files and folders. A name with `/` creates the missing folders too (`lib/util.ts`); rename also moves inside the project, never over an existing entry; deleting a folder deletes everything in it, after a confirmation that warns about unsaved changes. Open tabs follow a rename and close on delete. A link is renamed or deleted itself, never what it points to; `.git` is never touched.
 
