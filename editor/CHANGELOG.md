@@ -4,6 +4,8 @@ All notable changes to the `editor` extension. The format follows [Keep a Change
 
 ## [Unreleased]
 
+## [1.3.0] - 2026-12-22
+
 ### Changed
 - Confirmations are **Kelbo dialogs** instead of the browser's: closing a tab with unsaved changes offers *Save and close* (Enter), *Close without saving* and *Cancel*; switching project with unsaved files offers to save them all first; a file changed on disk can be overwritten or taken from disk; reload from disk and delete ask in a dialog too. Only closing or reloading the page keeps the browser's warning, which no page can replace.
 
