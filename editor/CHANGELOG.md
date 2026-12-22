@@ -4,6 +4,8 @@ All notable changes to the `editor` extension. The format follows [Keep a Change
 
 ## [Unreleased]
 
+## [1.5.0] - 2026-12-22
+
 ### Added
 - **Line operations**: Alt+↑/↓ moves the lines up or down, Shift+Alt+↑/↓ copies them above or below, Ctrl/⌘+Shift+K deletes them, Ctrl/⌘+D selects the word under the cursor and then its next occurrence; all of them undoable.
 - **Matching bracket**: the bracket next to the cursor and its partner are boxed; Ctrl/⌘+Shift+\ jumps to the partner.
