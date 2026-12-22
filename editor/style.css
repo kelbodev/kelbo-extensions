@@ -1,0 +1,50 @@
+/* Editor: albero nella sidebar, schede, area di testo (textarea trasparente sopra il testo colorato) */
+.ed-project{padding:6px 10px 4px}
+.ed-project select{width:100%}
+.ed-tree{padding:2px 0 8px}
+.ed-node{display:flex;align-items:center;gap:5px;width:100%;padding:3px 10px 3px calc(10px + var(--depth,0) * 14px);background:none;border:none;color:var(--muted);font-family:var(--sans);font-size:12.5px;text-align:start;cursor:pointer;white-space:nowrap}
+.ed-node span{overflow:hidden;text-overflow:ellipsis}
+.ed-node:hover{background:var(--surface2);color:var(--text)}
+.ed-node.active{background:color-mix(in srgb,var(--ext-color) 16%,transparent);color:var(--text)}
+.ed-node svg{flex-shrink:0}
+.ed-chev,.ed-chev-space{width:12px;flex-shrink:0;display:inline-block}
+.ed-dir{color:var(--text)}
+.ed-tree-msg{padding:3px 10px 3px calc(27px + var(--depth,0) * 14px);font-size:12px;color:var(--muted)}
+.ed-tree-err{color:var(--danger,#f85149)}
+.ed-dot{width:7px;height:7px;border-radius:50%;background:var(--ext-color);flex-shrink:0}
+
+.ed{display:flex;flex-direction:column;height:100%;min-height:0}
+.ed-tabs{display:flex;overflow-x:auto;border-bottom:1px solid var(--border);background:var(--surface);flex-shrink:0;scrollbar-width:thin}
+.ed-tabs:empty{display:none}
+.ed-tab{display:flex;align-items:center;gap:6px;padding:6px 6px 6px 12px;border-inline-end:1px solid var(--border);font-size:12.5px;color:var(--muted);cursor:pointer;white-space:nowrap;border-bottom:2px solid transparent}
+.ed-tab:hover{color:var(--text)}
+.ed-tab.active{color:var(--text);border-bottom-color:var(--ext-color);background:var(--bg)}
+.ed-tab-close{background:none;border:none;color:var(--muted);cursor:pointer;padding:2px;border-radius:4px;display:flex}
+.ed-tab-close:hover{background:var(--surface2);color:var(--text)}
+.ed-body{flex:1;min-height:0;display:flex;flex-direction:column}
+.ed-msg{margin:auto;color:var(--muted);font-size:13px;padding:24px;text-align:center}
+
+.ed-code{flex:1;min-height:0;display:flex;background:var(--bg);font-family:var(--font);font-size:12.5px;line-height:1.55;tab-size:4}
+.ed-gutter{margin:0;padding:10px 10px 10px 12px;min-width:44px;text-align:end;color:var(--muted);opacity:.6;overflow:hidden;user-select:none;border-inline-end:1px solid var(--border);font:inherit;line-height:inherit}
+.ed-area{position:relative;flex:1;min-width:0}
+.ed-hl,.ed-input{position:absolute;inset:0;margin:0;padding:10px 14px;font:inherit;line-height:inherit;letter-spacing:normal;white-space:pre;overflow-wrap:normal;tab-size:inherit;font-variant-ligatures:none;font-feature-settings:"liga" 0,"calt" 0;border:none}
+.ed-hl{overflow:hidden;pointer-events:none;color:var(--text);background:none}
+.ed-hl code{font:inherit;white-space:inherit;padding:0;background:none}
+.ed-input{resize:none;background:transparent;color:transparent;caret-color:var(--text);outline:none;overflow:auto;width:100%;height:100%}
+.ed-input::selection{background:color-mix(in srgb,var(--ext-color) 30%,transparent);color:transparent}
+
+.ed-status{display:flex;align-items:center;gap:12px;padding:4px 12px;border-top:1px solid var(--border);background:var(--surface);font-size:11.5px;color:var(--muted);flex-shrink:0;min-height:32px}
+.ed-status:empty{display:none}
+.ed-status-path{font-family:var(--font);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.ed-status-sep{flex:1}
+.ed-badge{display:inline-flex;align-items:center;gap:4px;color:var(--warning,#d29922)}
+
+/* colori di highlight.js dai token del tema attivo */
+.ed-hl .hljs-comment,.ed-hl .hljs-quote,.ed-hl .hljs-meta{color:var(--code-comment)}
+.ed-hl .hljs-keyword,.ed-hl .hljs-selector-tag,.ed-hl .hljs-built_in,.ed-hl .hljs-type,.ed-hl .hljs-doctag,.ed-hl .hljs-meta .hljs-keyword{color:var(--code-keyword)}
+.ed-hl .hljs-string,.ed-hl .hljs-regexp,.ed-hl .hljs-template-tag,.ed-hl .hljs-addition,.ed-hl .hljs-meta .hljs-string{color:var(--code-string)}
+.ed-hl .hljs-number,.ed-hl .hljs-literal,.ed-hl .hljs-symbol,.ed-hl .hljs-bullet{color:var(--code-number)}
+.ed-hl .hljs-title,.ed-hl .hljs-title.function_,.ed-hl .hljs-section,.ed-hl .hljs-selector-id,.ed-hl .hljs-selector-class{color:var(--code-function)}
+.ed-hl .hljs-attr,.ed-hl .hljs-attribute,.ed-hl .hljs-property,.ed-hl .hljs-name,.ed-hl .hljs-tag{color:var(--code-key)}
+.ed-hl .hljs-variable,.ed-hl .hljs-template-variable,.ed-hl .hljs-params,.ed-hl .hljs-subst{color:var(--code-variable)}
+.ed-hl .hljs-deletion{color:var(--danger,#f85149)}
