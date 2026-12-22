@@ -53,7 +53,7 @@ test('cartella deploy e radice del progetto: solo script di shell ed eseguibili 
   const r = await api('GET', '/projects/app/scripts');
   assert.deepEqual(r.json.folders, ['deploy']);
   const byId = Object.fromEntries(r.json.scripts.map(s => [s.id, s]));
-  assert.equal(byId['deploy/publish-production.sh']?.runner, 'bash');
+  assert.ok(['bash', 'zsh', 'sh'].includes(byId['deploy/publish-production.sh']?.runner)); // la shell di default
   assert.equal(byId['release.sh']?.folder, '.');
   assert.ok(byId['setup.fish'], 'i .fish della radice');
   for (const id of ['vite.config.ts', '.hidden.sh', 'lib/inner.sh', 'deploy/notes.md', 'inner.sh']) assert.ok(!byId[id], id);

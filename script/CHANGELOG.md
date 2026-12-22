@@ -4,6 +4,9 @@ All notable changes to the `script` extension. The format follows [Keep a Change
 
 ## [Unreleased]
 
+### Fixed
+- `.sh` scripts (macOS, Linux) are started by the user's default shell (`$SHELL`: bash, zsh or sh; otherwise bash), as a login shell, like from their terminal, instead of always by bash: the profile is loaded, so `ssh-agent`, SSH settings, `PATH` and the variables of the terminal are there also when Kelbo runs under PM2; an executable script is run by the shell as `./script.sh` would be, so its `#!` line counts, and one that isn't executable is read by the shell (`zsh script.sh`). `.bash` files still run with bash, and on Windows `.sh` files too (Git Bash).
+
 ## [1.6.2] - 2026-12-21
 
 ### Fixed

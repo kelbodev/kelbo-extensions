@@ -64,6 +64,19 @@ module.exports = function createScript(ctx) {
       if (fs.existsSync(tsx)) return { kind: 'ts', label: 'tsx', cmd: tsx, args: [], shell: WIN };
       return { kind: 'ts', label: 'node', cmd: process.execPath, args: nodeStripsTypes() ? [] : ['--experimental-strip-types'] };
     }
+    // .sh: lo lancia la shell di default dell'utente come shell di login (-l: profilo caricato, quindi
+    // ssh-agent, PATH, variabili del terminale; Kelbo sotto PM2 non le ha). Eseguibile: la shell
+    // lo esegue ("$0" "$@", come ./script.sh), quindi conta la sua riga "#!"; altrimenti la shell
+    // lo legge (zsh script.sh). Su Windows bash (Git Bash)
+    if (ext === '.sh' && !WIN) {
+      const sh = preShell();
+      const fish = path.basename(sh) === 'fish';
+      let executable = false;
+      try { fs.accessSync(file, fs.constants.X_OK); executable = true; } catch { /* da leggere */ }
+      if (executable) return { kind: 'shell', label: path.basename(sh), cmd: sh, args: ['-l', '-c', fish ? 'exec $argv' : 'exec "$0" "$@"'] };
+      // fish non legge gli script POSIX: sh
+      return fish ? { kind: 'shell', label: 'sh', cmd: 'sh', args: ['-l'] } : { kind: 'shell', label: path.basename(sh), cmd: sh, args: ['-l'] };
+    }
     if (ext === '.sh' || ext === '.bash') {
       return has('bash') ? { kind: 'shell', label: 'bash', cmd: 'bash', args: [] } : { kind: 'shell', label: 'bash', missing: 'bash' };
     }
@@ -77,6 +90,10 @@ module.exports = function createScript(ctx) {
     if (ext === '.bat' || ext === '.cmd') return WIN ? { kind: 'batch', label: 'cmd', cmd: 'cmd.exe', args: ['/d', '/c'] } : null;
     // senza estensione (o con un'altra): solo se ha "#!", e non su Windows
     if (WIN) return null;
+    return shebangRunner(file);
+  }
+  // Interprete dalla riga "#!" (anche "#!/usr/bin/env cmd"); null senza "#!"
+  function shebangRunner(file) {
     const sb = shebang(file);
     if (!sb) return null;
     const [cmd, ...args] = sb;

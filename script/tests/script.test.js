@@ -8,6 +8,12 @@ const { startServer, tmpDir, mcpClient } = require('kelbo/testkit');
 
 const EXT = path.join(__dirname, '..');
 const WIN = process.platform === 'win32';
+// shell di default vista dall'estensione: $SHELL se bash, zsh, sh o fish, altrimenti bash (o sh)
+const USER_SHELL = (() => {
+  const s = process.env.SHELL && path.basename(process.env.SHELL);
+  if (['bash', 'zsh', 'sh', 'fish'].includes(s) && fs.existsSync(process.env.SHELL)) return s === 'fish' ? 'sh' : s;
+  try { require('child_process').execFileSync('bash', ['-c', 'true']); return 'bash'; } catch { return 'sh'; }
+})();
 const wait = ms => new Promise(r => setTimeout(r, ms));
 const alive = pid => { try { process.kill(pid, 0); return true; } catch { return false; } };
 
@@ -31,6 +37,7 @@ before(async () => {
   write('scripts/types.d.ts', 'export {};\n');
   write('scripts/README.md', '# not a script\n');
   write('scripts/db/seed.sh', 'echo "seed $1"\nexit 3\n');
+  write('scripts/db/bashism.sh', '#!/usr/bin/env bash\narr=(a b); echo "${arr[1]}"\n', 0o755);
   write('scripts/db/deep/deeper/too-deep.js', "console.log('no');\n");
   write('bin/tool', "#!/usr/bin/env node\nconsole.log('shebang');\n", 0o755);
   write('bin/binary', 'ELF\0\0\0');
@@ -88,7 +95,9 @@ test('ricerca: cartelle conosciute, interprete per tipo e sistema, due livelli a
   } else {
     assert.ok(!ids.includes('bin/run.bat'));      // .bat solo su Windows
     assert.equal(runner['bin/tool'], 'node');      // #!/usr/bin/env node
-    assert.equal(runner['scripts/db/seed.sh'], 'bash');
+    // .sh: la shell di default ($SHELL), che esegue o legge il file
+    assert.equal(runner['scripts/db/seed.sh'], USER_SHELL);
+    assert.equal(runner['scripts/db/bashism.sh'], USER_SHELL);
   }
   assert.equal((await api('GET', '/projects/nope/scripts')).status, 404);
 });
@@ -115,6 +124,11 @@ test('avvio: argomenti senza shell, cartella del progetto, output e codice di us
     pd = await finished(r.json.id);
     assert.equal(pd.exitCode, 3);
     assert.match(await outputOf(r.json.id), /seed demo/);
+    // "#!/usr/bin/env bash": parte con bash (gli array di sh non ci sono)
+    r = await api('POST', '/projects/app/run', { script: 'scripts/db/bashism.sh' });
+    pd = await finished(r.json.id);
+    assert.equal(pd.exitCode, 0);
+    assert.match(await outputOf(r.json.id), /^b$/m);
     r = await api('POST', '/projects/app/run', { script: 'bin/tool' });
     await finished(r.json.id);
     assert.match(await outputOf(r.json.id), /shebang/);
