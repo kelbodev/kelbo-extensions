@@ -88,3 +88,6 @@
 .cp-w-chip{width:22px;height:22px;border-radius:5px;border:none;padding:0;cursor:pointer;overflow:hidden;box-shadow:inset 0 0 0 1px rgba(0,0,0,.2)}
 .cp-w-chip > span{display:block;width:100%;height:100%}
 .cp-w-title{font-size:10px;font-family:var(--font);color:var(--muted);margin-top:2px}
+/* colore chiesto da un'altra estensione */
+.cp-use{display:flex;align-items:center;gap:8px;margin:8px 0;padding:8px 10px;border:1px solid var(--accent);border-radius:8px;background:var(--surface2);font-size:12.5px}
+.cp-use-text{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}

@@ -1964,6 +1964,219 @@ export default {
       document.querySelector('[data-copy-sha]')?.addEventListener('click', e => navigator.clipboard?.writeText(e.currentTarget.dataset.copySha).then(() => toast(t('blame.copied'), 'success'), () => {}));
     }
 
+    // ---- colori nei fogli di stile: un quadratino prima di ogni colore, un clic lo cambia ----
+    // (dall'albero sintattico del CSS, anche dentro HTML e componenti: ColorLiteral e rgb()/hsl();
+    // un selettore #fade non è un colore)
+    const COLOR_TEXT = /^(#[0-9a-f]{3,8}\b|(?:rgba?|hsla?)\([^()]{1,80}\))/i;
+    const clamp01 = x => Math.min(1, Math.max(0, x));
+    function hslToRgb(h, s, l) {
+      h = ((h % 360) + 360) % 360; s = clamp01(s); l = clamp01(l);
+      const k = n => (n + h / 30) % 12, a = s * Math.min(l, 1 - l);
+      const f = n => l - a * Math.max(-1, Math.min(k(n) - 3, 9 - k(n), 1));
+      return { r: f(0) * 255, g: f(8) * 255, b: f(4) * 255 };
+    }
+    function rgbToHsl({ r, g, b }) {
+      r /= 255; g /= 255; b /= 255;
+      const max = Math.max(r, g, b), min = Math.min(r, g, b), l = (max + min) / 2, d = max - min;
+      if (!d) return { h: 0, s: 0, l };
+      const s = d / (1 - Math.abs(2 * l - 1));
+      const h = max === r ? ((g - b) / d) % 6 : max === g ? (b - r) / d + 2 : (r - g) / d + 4;
+      return { h: (h * 60 + 360) % 360, s, l };
+    }
+    // testo di un colore CSS → { r, g, b, a, kind, … come era scritto } (null se non è un colore fisso)
+    function parseCssColor(text) {
+      const t0 = String(text).trim();
+      let m = /^#([0-9a-f]{3,8})$/i.exec(t0);
+      if (m) {
+        const h = m[1];
+        if (![3, 4, 6, 8].includes(h.length)) return null;
+        const full = h.length <= 4 ? [...h].map(c => c + c).join('') : h;
+        return { r: parseInt(full.slice(0, 2), 16), g: parseInt(full.slice(2, 4), 16), b: parseInt(full.slice(4, 6), 16), a: full.length === 8 ? parseInt(full.slice(6, 8), 16) / 255 : 1, kind: 'hex', short: h.length <= 4, hasAlpha: h.length === 4 || h.length === 8, upper: h === h.toUpperCase() && /[a-f]/i.test(h) };
+      }
+      m = /^(rgba?|hsla?)\(\s*([^()]*?)\s*\)$/i.exec(t0);
+      if (!m) return null;
+      const fn = m[1].toLowerCase(), comma = m[2].includes(',');
+      const parts = m[2].split(comma ? /\s*,\s*/ : /\s*\/\s*|\s+/).filter(Boolean);
+      if (parts.length !== 3 && parts.length !== 4) return null;
+      const num = (v, pctScale) => {
+        const x = /^([+-]?(?:\d+\.?\d*|\.\d+))(%|deg)?$/i.exec(v);
+        if (!x) return NaN;
+        return x[2] === '%' ? (parseFloat(x[1]) / 100) * pctScale : parseFloat(x[1]);
+      };
+      const alphaText = parts[3];
+      const a = alphaText === undefined ? 1 : clamp01(num(alphaText, 1));
+      if (Number.isNaN(a)) return null;
+      const base = { a, kind: fn.startsWith('rgb') ? 'rgb' : 'hsl', fn, comma, hasAlpha: alphaText !== undefined, alphaPct: /%$/.test(alphaText || '') };
+      if (base.kind === 'rgb') {
+        const [r, g, b] = parts.slice(0, 3).map(v => num(v, 255));
+        if ([r, g, b].some(Number.isNaN)) return null;
+        return { ...base, r: Math.min(255, Math.max(0, r)), g: Math.min(255, Math.max(0, g)), b: Math.min(255, Math.max(0, b)) };
+      }
+      const h = num(parts[0], 360), sat = num(parts[1], 1), lig = num(parts[2], 1);
+      if ([h, sat, lig].some(Number.isNaN) || !/%$/.test(parts[1]) || !/%$/.test(parts[2])) return null;
+      return { ...base, ...hslToRgb(h, sat, lig) };
+    }
+    const hex2 = n => Math.round(Math.min(255, Math.max(0, n))).toString(16).padStart(2, '0');
+    const hex6 = c => `#${hex2(c.r)}${hex2(c.g)}${hex2(c.b)}`;
+    const r2 = n => String(Math.round(n * 100) / 100);
+    // colore → testo nello stesso formato di like (esadecimale corto o lungo, rgb/hsl con virgole o spazi)
+    function formatCssColor(c, like) {
+      const alpha = c.a < 0.999 || like.hasAlpha;
+      if (like.kind === 'hex') {
+        let h = hex6(c).slice(1) + (alpha ? hex2(c.a * 255) : '');
+        if (like.short && /^(.)\1(.)\2(.)\3(?:(.)\4)?$/.test(h)) h = h.replace(/(.)\1/g, '$1');
+        return `#${like.upper ? h.toUpperCase() : h}`;
+      }
+      const at = like.alphaPct ? `${Math.round(c.a * 100)}%` : r2(c.a);
+      let vals;
+      if (like.kind === 'rgb') vals = [c.r, c.g, c.b].map(v => String(Math.round(v)));
+      else { const { h, s: sat, l } = rgbToHsl(c); vals = [String(Math.round(h)), `${Math.round(sat * 100)}%`, `${Math.round(l * 100)}%`]; }
+      if (like.comma) {
+        const fn = alpha ? (like.kind === 'rgb' ? 'rgba' : 'hsla') : like.kind;
+        return `${like.fn.length === 4 && alpha ? like.fn : fn}(${[...vals, ...(alpha ? [at] : [])].join(', ')})`;
+      }
+      return `${like.fn}(${vals.join(' ')}${alpha ? ` / ${at}` : ''})`;
+    }
+    let ColorWidget = null;
+    function colorExtensions() {
+      ColorWidget = class extends CM.WidgetType {
+        constructor(css) { super(); this.css = css; }
+        eq(o) { return o.css === this.css; }
+        toDOM() {
+          const w = document.createElement('span');
+          w.className = 'ed-color-swatch';
+          w.title = t('color.edit');
+          const i = document.createElement('span');
+          i.style.background = this.css; // proprietà del DOM, non HTML
+          w.appendChild(i);
+          return w;
+        }
+        ignoreEvent() { return false; }
+      };
+      const build = view => {
+        const st = view.state, tree = CM.syntaxTree(st), out = [];
+        for (const { from, to } of view.visibleRanges) {
+          tree.iterate({ from, to, enter: n => {
+            if (out.length > 600) return false;
+            let ok = n.name === 'ColorLiteral';
+            // rgb()/hsl() del CSS (Callee: nel JavaScript la funzione è un VariableName)
+            if (!ok && n.name === 'CallExpression') { const c = n.node.firstChild; ok = c?.name === 'Callee' && /^(rgba?|hsla?)$/i.test(st.sliceDoc(c.from, c.to)); }
+            // attributo style dell'HTML: il valore non arriva come CSS nell'albero, i colori dal testo
+            if (n.name === 'AttributeValue') {
+              const name = n.node.prevSibling?.prevSibling;
+              if (name?.name !== 'AttributeName' || st.sliceDoc(name.from, name.to).toLowerCase() !== 'style') return false;
+              const v = st.sliceDoc(n.from, n.to);
+              for (const m of v.matchAll(/#[0-9a-f]{3,8}\b|\b(?:rgba?|hsla?)\([^()]{1,80}\)/gi)) {
+                const c = parseCssColor(m[0]);
+                if (c) out.push(CM.Decoration.widget({ widget: new ColorWidget(`rgba(${Math.round(c.r)},${Math.round(c.g)},${Math.round(c.b)},${r2(c.a)})`), side: -1 }).range(n.from + m.index));
+              }
+              return false;
+            }
+            if (!ok) return;
+            const text = st.sliceDoc(n.from, n.to);
+            const c = parseCssColor(text);
+            if (c) out.push(CM.Decoration.widget({ widget: new ColorWidget(`rgba(${Math.round(c.r)},${Math.round(c.g)},${Math.round(c.b)},${r2(c.a)})`), side: -1 }).range(n.from));
+            return false;
+          } });
+        }
+        return CM.Decoration.set(out, true);
+      };
+      return [CM.ViewPlugin.fromClass(class {
+        constructor(view) { this.decorations = build(view); }
+        update(u) { if (u.docChanged || u.viewportChanged || CM.syntaxTree(u.startState) !== CM.syntaxTree(u.state)) this.decorations = build(u.view); }
+      }, { decorations: v => v.decorations }), CM.EditorView.domEventHandlers({
+        mousedown(e, view) {
+          const sw = e.target.closest?.('.ed-color-swatch');
+          if (!sw) return false;
+          e.preventDefault();
+          openColorPop(view, view.posAtDOM(sw), sw.getBoundingClientRect());
+          return true;
+        },
+      })];
+    }
+    // popup del colore: selettore del browser, contagocce, testo, Color picker
+    let colorPop = null; // { el, view, tab, from, to, like }
+    function closeColorPop() {
+      if (!colorPop) return;
+      colorPop.el.remove();
+      document.removeEventListener('mousedown', colorPop.outside, true);
+      colorPop = null;
+    }
+    function colorAt(view, pos) {
+      const m = COLOR_TEXT.exec(view.state.sliceDoc(pos, Math.min(view.state.doc.length, pos + 90)));
+      const like = m && parseCssColor(m[1]);
+      return like ? { from: pos, to: pos + m[1].length, text: m[1], like } : null;
+    }
+    function replaceColor(text, userEvent = 'input.color') {
+      const p = colorPop;
+      if (!p || editor?.view !== p.view) return;
+      p.view.dispatch({ changes: { from: p.from, to: p.to, insert: text }, userEvent });
+      p.to = p.from + text.length;
+      p.text = text;
+    }
+    function openColorPop(view, pos, rect) {
+      closeColorPop();
+      const at = colorAt(view, pos);
+      if (!at) return;
+      const tab = editor.tab;
+      const el = document.createElement('div');
+      el.className = 'ed-color-pop';
+      const picker = ctx.hasExtension('color-picker');
+      el.innerHTML = `<input type="color" data-color-input value="${esc(hex6(at.like))}" title="${esc(t('color.choose'))}">
+        <input class="form-input form-input-sm" data-color-text spellcheck="false" value="${esc(at.text)}" aria-label="${esc(t('color.value'))}">
+        ${'EyeDropper' in window ? `<button type="button" class="btn btn-ghost btn-sm" data-color-drop title="${esc(t('color.eyedropper'))}" aria-label="${esc(t('color.eyedropper'))}">${icon('pipette')}</button>` : ''}
+        ${picker ? `<button type="button" class="btn btn-ghost btn-sm" data-color-picker title="${esc(t('color.openPicker'))}" aria-label="${esc(t('color.openPicker'))}">${icon('palette')}</button>` : ''}`;
+      document.body.appendChild(el);
+      const w = el.offsetWidth, h = el.offsetHeight;
+      el.style.left = `${Math.max(4, Math.min(window.innerWidth - w - 4, rect.left))}px`;
+      el.style.top = `${rect.bottom + 4 + h > window.innerHeight ? Math.max(4, rect.top - h - 4) : rect.bottom + 4}px`;
+      colorPop = { el, view, tab, from: at.from, to: at.to, text: at.text, like: at.like, outside: e => { if (!el.contains(e.target)) closeColorPop(); } };
+      document.addEventListener('mousedown', colorPop.outside, true);
+      const textEl = el.querySelector('[data-color-text]');
+      const fromRgb = c => { const like = colorPop.like; const out = formatCssColor({ ...c, a: c.a ?? parseCssColor(colorPop.text)?.a ?? 1 }, like); replaceColor(out); textEl.value = out; };
+      el.querySelector('[data-color-input]').addEventListener('input', e => { const c = parseCssColor(e.target.value); if (c) fromRgb({ r: c.r, g: c.g, b: c.b }); });
+      textEl.addEventListener('keydown', e => {
+        if (e.key === 'Escape') { closeColorPop(); view.focus(); }
+        if (e.key !== 'Enter') return;
+        e.preventDefault();
+        const c = parseCssColor(textEl.value);
+        if (!c) { textEl.classList.add('ed-bad'); return; }
+        textEl.classList.remove('ed-bad');
+        replaceColor(textEl.value.trim(), 'input.color');
+        colorPop.like = c;
+        el.querySelector('[data-color-input]').value = hex6(c);
+      });
+      el.querySelector('[data-color-drop]')?.addEventListener('click', async () => {
+        try { const r = await new window.EyeDropper().open(); const c = parseCssColor(r.sRGBHex); if (c && colorPop) { fromRgb({ r: c.r, g: c.g, b: c.b }); el.querySelector('[data-color-input]').value = hex6(c); } } catch { /* annullato */ }
+      });
+      el.querySelector('[data-color-picker]')?.addEventListener('click', () => {
+        const p = colorPop, c = parseCssColor(p.text);
+        const token = String(Date.now());
+        pendingColor = { token, tab: p.tab, from: p.from, text: p.text, like: p.like };
+        closeColorPop();
+        const line = p.view.state.doc.lineAt(p.from).number;
+        ctx.open('color-picker', { color: c ? formatCssColor(c, { kind: 'hex', hasAlpha: c.a < 1 }) : p.text, use: { from: 'editor', token, label: `${baseName(p.tab.path)}:${line}` } });
+      });
+      textEl.focus(); textEl.select();
+    }
+    // colore scelto nel Color picker per un colore del file (evento color-picker:use)
+    let pendingColor = null;
+    ctx.bus.on('color-picker:use', ev => {
+      const p = pendingColor;
+      if (!p || !ev || ev.token !== p.token) return;
+      pendingColor = null;
+      const c = ev.color && parseCssColor(ev.color);
+      if (!c) return;
+      const i = tabs.indexOf(p.tab);
+      if (i < 0) return;
+      if (current !== i) activate(i);
+      const view = editor?.tab === p.tab ? editor.view : null;
+      if (!view || view.state.sliceDoc(p.from, p.from + p.text.length) !== p.text) { toast(t('color.moved'), 'error'); return; }
+      const text = formatCssColor(c, p.like);
+      view.dispatch({ changes: { from: p.from, to: p.from + p.text.length, insert: text }, selection: { anchor: p.from + text.length }, userEvent: 'input.color', scrollIntoView: true });
+      view.focus();
+    });
+
     // ---- anteprima accanto al codice: Markdown qui, gli altri tipi dagli add-on (punto "preview") ----
     // previewer: { id, label, icon?, matches({ path, lang, text }), mount(el, { path, text, project, open }) →
     // { update(text), destroy() } }. Uno per scheda; il testo arriva mentre si scrive (poco dopo)
@@ -2963,6 +3176,7 @@ export default {
         CM.keymap.of([...CM.closeBracketsKeymap, ...keys, ...CM.defaultKeymap, ...CM.historyKeymap, ...CM.foldKeymap, ...CM.completionKeymap, ...CM.lintKeymap]),
         editorTheme(),
         blameExtensions(),
+        colorExtensions(),
         CM.EditorView.updateListener.of(onUpdate),
       ];
     }
@@ -2993,6 +3207,7 @@ export default {
     function renderEditor() {
       const body = $(ctx.root, 'body');
       closePreviewPane();
+      closeColorPop();
       if (editor) { keepEditorState(); editor.view.destroy(); editor = null; }
       const tab = tabs[current];
       scheduleOutline(120); // senza editor (nessun file, binario, errore): struttura vuota
@@ -3066,6 +3281,7 @@ export default {
       if (signatureField) signatureAfter(u);
       blameAfter(u);
       previewAfter(u);
+      if (colorPop && u.docChanged && !u.transactions.some(tr => tr.isUserEvent('input.color'))) closeColorPop();
       if (u.docChanged || u.selectionSet) { queueStatus(); if (find.open) queueFindCount(); }
       else if (u.transactions.some(tr => tr.effects.length)) { queueStatus(); if (find.open) queueFindCount(); }
     }

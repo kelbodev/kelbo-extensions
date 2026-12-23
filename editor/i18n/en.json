@@ -387,5 +387,11 @@
   "preview.markdown": "Markdown preview",
   "preview.emptyMd": "Nothing to show",
   "preview.failed": "Preview failed: {error}",
-  "keys.preview": "Preview (Markdown, OpenAPI)"
+  "keys.preview": "Preview (Markdown, OpenAPI)",
+  "color.edit": "Change the color",
+  "color.choose": "Choose the color",
+  "color.value": "Color value",
+  "color.eyedropper": "Eyedropper: pick a color from the screen",
+  "color.openPicker": "Open in the Color picker (shades, contrast, palettes)",
+  "color.moved": "The color in the file changed in the meantime: not replaced"
 }

@@ -555,11 +555,31 @@ export default {
 
     this.show = async () => { await loadPalettes(); if (tab === 'palettes' || tab === 'project') await loadProjects(); renderTab(); };
     this.refresh = this.show;
-    // aperta da altre sezioni: { color } lo sceglie, { project } apre i colori di quel progetto
+    // colore chiesto da un'altra estensione (l'editor, per un colore del file): "Usa" lo rimanda
+    // con l'evento color-picker:use { token, color } e torna a quella sezione
+    let use = null;
+    function renderUse() {
+      $('use').hidden = !use;
+      if (use) $('use-text').textContent = t('use.text', { target: use.label || use.from });
+    }
+    ctx.root.addEventListener('click', e => {
+      const a = e.target.closest('[data-action="use"], [data-action="use-cancel"]')?.dataset.action;
+      if (!a || !use) return;
+      const u = use;
+      use = null; renderUse();
+      if (a === 'use') { addRecent(); ctx.bus.emit('color-picker:use', { token: u.token, color: hex() }); ctx.open(u.from); }
+      else ctx.bus.emit('color-picker:use', { token: u.token, color: null });
+    });
+    // aperta da altre sezioni: { color } lo sceglie, { project } apre i colori di quel progetto,
+    // { use: { from, token, label? } } chiede il colore per l'estensione from
     this.focus = async params => {
       if (params?.color) setColor(params.color, { remember: true });
+      if (params?.use && typeof params.use.from === 'string' && ctx.hasExtension(params.use.from)) {
+        use = { from: params.use.from, token: String(params.use.token ?? ''), label: params.use.label ? String(params.use.label).slice(0, 200) : '' };
+        renderUse();
+      }
       if (params?.project) { await loadProjects(); scanProject = params.project; tab = 'project'; renderTab(); actions.scan(); }
     };
-    this.languageChanged = () => { render(); renderRecent(); };
+    this.languageChanged = () => { render(); renderRecent(); renderUse(); };
   },
 };

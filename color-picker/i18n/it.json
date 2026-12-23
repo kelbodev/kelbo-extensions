@@ -73,5 +73,8 @@
   "errors.palette_colors": "I colori della palette devono essere una lista (al massimo 64)",
   "errors.color_invalid": "Colore non valido: \"{value}\" (serve #rrggbb o #rrggbbaa)",
   "errors.too_many_palettes": "Al massimo {max} palette",
-  "errors.palettes_invalid": "Palette di colori non valide"
+  "errors.palettes_invalid": "Palette di colori non valide",
+  "use.text": "Scegli il colore per {target}",
+  "use.apply": "Usa",
+  "use.cancel": "Annulla"
 }
