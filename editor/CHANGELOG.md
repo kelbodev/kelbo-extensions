@@ -4,6 +4,8 @@ All notable changes to the `editor` extension. The format follows [Keep a Change
 
 ## [Unreleased]
 
+## [2.15.0] - 2026-12-23
+
 ### Added
 - **Quick fixes and code actions** (Ctrl/⌘+., the problem tooltip, the context menu): the language servers' fixes and refactorings (add the missing import, extract to a function or a constant, organize imports…) and the ESLint fixes and suggestions of the line, plus *Fix all ESLint problems* of the file. Actions with a command run on the server (only the commands it declares or proposed); see LSP.md.
 - **Replace in project**: a replace field under the project search, with the preview of each change, a button to skip single hits and *Replace in this file* / *Replace all* after a confirmation. Regular expressions use `$1`, `$<name>`, `$&`; unsaved open tabs are changed in the tab (and stay to be saved), the other files on disk.
