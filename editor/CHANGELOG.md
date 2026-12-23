@@ -4,6 +4,10 @@ All notable changes to the `editor` extension. The format follows [Keep a Change
 
 ## [Unreleased]
 
+### Added
+- **Output of an npm script under the editor** (with the npm extension): the terminal button in the status bar lists the scripts of the project's `package.json` to run and the processes of the project that are running or ended; the output appears in the drawer under the editor, with its colours and the file paths clickable to open them at the line, and with buttons to stop, restart or detach it (the script keeps running and can be attached again).
+- **A file opened again goes back where it was closed**: line, cursor and scroll of the closed files are kept per project in the browser (the last 300), also for the next day.
+
 ## [2.3.0] - 2026-12-23
 
 ### Added

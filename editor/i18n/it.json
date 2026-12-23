@@ -246,5 +246,15 @@
   "menu.clipboardDenied": "Il browser non permette di usare gli appunti da qui: usa Ctrl/⌘+C, X o V",
   "sticky.goTo": "Vai alla riga {line}",
   "menu.showSticky": "Blocchi fissi in cima mentre scorri",
-  "menu.hideSticky": "Niente blocchi fissi in cima"
+  "menu.hideSticky": "Niente blocchi fissi in cima",
+  "output.button": "Output di uno script npm sotto l'editor",
+  "output.running": "{script} · in esecuzione",
+  "output.ended": "{script} · terminato",
+  "output.run": "Esegui {script}",
+  "output.noScripts": "Nessuno script nel package.json del progetto",
+  "output.detach": "Stacca l'output (lo script continua)",
+  "output.stop": "Ferma lo script",
+  "output.restart": "Riavvia lo script",
+  "output.exited": "— terminato con codice {code}",
+  "output.removed": "— script fermato"
 }

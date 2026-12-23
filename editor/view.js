@@ -568,7 +568,9 @@ export default {
         activate(i);
         return;
       }
-      const tab = { path: file, kind: 'loading', lang: languageOf(file), scroll: [0, 0], sel: [0, 0], pendingPos: pos };
+      // riaperto: dal punto in cui era stato chiuso (se non si chiede una riga precisa)
+      const last = pos ? null : lastPosition(file);
+      const tab = { path: file, kind: 'loading', lang: languageOf(file), scroll: last?.r || [0, 0], sel: last?.s || [0, 0], pendingPos: pos };
       tabs.push(tab);
       activate(tabs.length - 1);
       await loadInto(tab);
@@ -615,6 +617,7 @@ export default {
       i = tabs.indexOf(tab); // nel frattempo le schede possono essere cambiate
       if (i < 0) return;
       keepEditorState();
+      rememberPosition(tab);
       lspClose(tab);
       tabs.splice(i, 1);
       if (current >= tabs.length || i < current) current = Math.max(0, current - (i <= current ? 1 : 0));
@@ -651,6 +654,26 @@ export default {
     const textOf = tb => { const st = stateOf(tb); return st ? st.doc.toString() : tb.content ?? ''; };
     // testo da scrivere sul disco: a capo come nel file (CodeMirror tiene sempre \n)
     const diskText = (tb, text = textOf(tb)) => (tb.crlf ? text.replace(/\n/g, '\r\n') : text);
+
+    // punto dei file chiusi, per progetto (nel browser): riaprendoli si torna lì
+    const POS_STORE = 'kelbo.editor.positions';
+    const POS_MAX = 300;
+    const readPositions = () => { try { const v = JSON.parse(localStorage.getItem(POS_STORE)); return v && typeof v === 'object' ? v : {}; } catch { return {}; } };
+    const pairOk = v => Array.isArray(v) && v.length === 2 && v.every(n => Number.isFinite(n) && n >= 0);
+    function rememberPosition(tab) {
+      if (!projectId || tab.kind !== 'text' || !pairOk(tab.sel)) return;
+      const all = readPositions();
+      const mine = all[projectId] && typeof all[projectId] === 'object' ? all[projectId] : {};
+      mine[tab.path] = { s: tab.sel, r: pairOk(tab.scroll) ? tab.scroll : [0, 0], at: Date.now() };
+      const keys = Object.keys(mine);
+      if (keys.length > POS_MAX) keys.sort((a, b) => (mine[a].at || 0) - (mine[b].at || 0)).slice(0, keys.length - POS_MAX).forEach(k => delete mine[k]);
+      all[projectId] = mine;
+      try { localStorage.setItem(POS_STORE, JSON.stringify(all)); } catch { /* niente memoria */ }
+    }
+    function lastPosition(file) {
+      const p = readPositions()[projectId]?.[file];
+      return p && pairOk(p.s) ? { s: p.s, r: pairOk(p.r) ? p.r : [0, 0] } : null;
+    }
 
     function keepEditorState() {
       if (!editor) return;
@@ -1286,6 +1309,78 @@ export default {
       try { localStorage.setItem(STICKY_STORE, stickyOn ? '1' : '0'); } catch { /* solo per questa pagina */ }
       const p = editor && editor.view.plugin(stickyPlugin);
       if (p) { p.key = 'x'; p.draw(); }
+    }
+
+    // Output di uno script npm sotto l'editor (estensione npm): nel cassetto dell'output del core,
+    // agganciato a un processo in corso o appena avviato; si stacca senza fermarlo
+    let attached = null; // { id, script, project, close }
+    const npmApi = () => ctx.apiFor('npm');
+    async function outputMenu(x, y) {
+      if (!ctx.hasExtension('npm') || !projectId) return;
+      let procs = [], scripts = {};
+      try {
+        [procs, scripts] = await Promise.all([
+          npmApi().get('/processes').then(r => (Array.isArray(r) ? r : r?.processes || [])),
+          npmApi().get(`/projects/${encodeURIComponent(projectId)}/package`).then(r => r.scripts || {}).catch(() => ({})),
+        ]);
+      } catch (e) { toast(e.message, 'error'); return; }
+      const mine = procs.filter(p => p.projectId === projectId).sort((a, b) => (b.running - a.running) || (b.startedAt || 0) - (a.startedAt || 0));
+      const items = mine.map(p => ({
+        label: t(p.running ? 'output.running' : 'output.ended', { script: p.script }),
+        icon: p.running ? 'activity' : 'history',
+        action: () => attach(p),
+      }));
+      if (attached) items.push({ label: t('output.detach'), icon: 'unplug', action: detach });
+      const names = Object.keys(scripts);
+      if (items.length) items.push('separator');
+      if (names.length) items.push(...names.slice(0, 30).map(name => ({ label: t('output.run', { script: name }), icon: 'play', action: () => runScript(name) })));
+      else items.push({ label: t('output.noScripts'), icon: 'info', disabled: true, action: () => {} });
+      ctx.ui.contextMenu(x, Math.max(8, y - 8 - Math.min(items.length, 40) * 30), items);
+    }
+    async function runScript(name) {
+      let r;
+      try { r = await npmApi().post(`/projects/${encodeURIComponent(projectId)}/run`, { script: name }); }
+      catch (e) { toast(e.message, 'error'); return; }
+      attach({ id: r.id, script: name, projectId, running: true });
+    }
+    function detach() {
+      attached?.close?.();
+      attached = null;
+      ctx.ui.output.actions([]);
+      queueStatus();
+    }
+    function attach(p) {
+      detach();
+      const out = ctx.ui.output;
+      const project = projects.find(x => x.id === p.projectId);
+      out.open(`npm run ${p.script}${project ? ` · ${project.label}` : ''}`, { project: p.projectId });
+      out.clear();
+      const me = { id: p.id, script: p.script, project: p.projectId, running: !!p.running };
+      attached = me;
+      const setActions = () => {
+        if (attached !== me) return;
+        out.actions([
+          ...(me.running ? [{ icon: 'square', title: t('output.stop'), action: async () => { try { await npmApi().del(`/processes/${encodeURIComponent(me.id)}`); } catch (e) { toast(e.message, 'error'); } } }] : []),
+          { icon: 'rotate-cw', title: t('output.restart'), action: async () => {
+            try {
+              if (me.running) { await npmApi().post(`/processes/${encodeURIComponent(me.id)}/restart`, {}); attach({ ...p, running: true }); }
+              else runScript(me.script);
+            } catch (e) { toast(e.message, 'error'); }
+          } },
+          { icon: 'unplug', title: t('output.detach'), action: () => { detach(); out.close(); } },
+        ]);
+      };
+      setActions();
+      me.close = npmApi().events(`/processes/${encodeURIComponent(p.id)}/stream`, ({ type, data }) => {
+        if (attached !== me) return;
+        if (type === 'history' || type === 'stdout') out.append(String(data), 'out');
+        else if (type === 'exit') {
+          me.running = false;
+          out.append(`\n${data?.removed ? t('output.removed') : t('output.exited', { code: data?.exitCode ?? '?' })}\n`, 'sys');
+          setActions();
+        }
+      }, () => {}, { reconnect: true });
+      queueStatus();
     }
 
     // menu contestuale del codice: comandi del language server, appunti, commento, formattazione
@@ -2065,6 +2160,7 @@ export default {
         <span>${esc(lang || t('editor.plain'))}</span>
         ${canDiff(tab.path) ? `<button class="btn btn-ghost btn-sm" data-ed="diff" title="${esc(t('diff.title'))}">${icon('git-compare')} ${esc(t('diff.button'))}</button>` : ''}
         ${tab.formatter && tab.writable ? `<button class="btn btn-ghost btn-sm" data-ed="format" title="${esc(t('format.title'))}">${icon('wand-sparkles')} ${esc(t('format.button'))}</button>` : ''}
+        ${ctx.hasExtension('npm') ? `<button class="btn btn-ghost btn-sm ${attached ? 'ed-out-on' : ''}" data-ed="output" title="${esc(t('output.button'))}" aria-label="${esc(t('output.button'))}">${icon('square-terminal')}</button>` : ''}
         <button class="btn btn-ghost btn-sm" data-ed="keys" title="${esc(t('keys.title'))}" aria-label="${esc(t('keys.title'))}">${icon('keyboard')}</button>
         <button class="btn btn-ghost btn-sm" data-ed="reload" title="${esc(t('editor.reloadFromDisk'))}" aria-label="${esc(t('editor.reloadFromDisk'))}">${icon('rotate-ccw')}</button>
         <button class="btn btn-primary btn-sm" data-ed="save" title="${esc(t('editor.saveTitle'))}" ${tab.writable && dirty(tab) ? '' : 'disabled'}>${icon('save')} ${esc(t('editor.save'))}</button>`;
@@ -2078,6 +2174,7 @@ export default {
       else if (a === 'diff') openDiff(tab.path);
       else if (a === 'format') formatTab(tab);
       else if (a === 'keys') showKeys();
+      else if (a === 'output') { const r = e.target.closest('[data-ed]').getBoundingClientRect(); outputMenu(r.left, r.top); }
       else if (a === 'lsp') restartServers(tab);
       else if (a === 'lint' && editor) {
         if (tab.lintError) toast(t('lint.failed', { error: tab.lintError }), 'error');
@@ -2126,6 +2223,7 @@ export default {
     }
     this.languageChanged = () => { langStamp++; keepEditorState(); renderTree(); renderTabs(); renderEditor(); renderFind(); renderResults(); };
     this.unmount = () => {
+      attached?.close?.(); attached = null;
       dropPathAction?.();
       clearInterval(gitTimer);
       clearTimeout(changesTimer); clearTimeout(lspSyncTimer); clearTimeout(sigTimer); clearTimeout(hintTimer);

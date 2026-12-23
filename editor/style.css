@@ -161,3 +161,4 @@
 .ed .ed-sticky-row:hover{background:var(--surface2)}
 .ed .ed-sticky-gut{flex-shrink:0;box-sizing:border-box;padding-right:14px;text-align:right;color:var(--muted);opacity:.7}
 .ed .ed-sticky-code{flex:1;overflow:hidden;min-width:0}
+.ed .ed-out-on{color:var(--ext-color)}
