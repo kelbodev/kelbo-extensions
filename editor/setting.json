@@ -29,6 +29,11 @@
         "handler": "readFile"
       },
       {
+        "method": "GET",
+        "path": "/projects/:id/image",
+        "handler": "image"
+      },
+      {
         "method": "PUT",
         "path": "/projects/:id/file",
         "handler": "writeFile"
@@ -147,6 +152,15 @@
     "js": "view.js",
     "css": "style.css"
   },
+  "addonPoints": [
+    {
+      "id": "preview",
+      "description": {
+        "it": "Anteprime di file accanto al codice (dopo il Markdown dell'editor)",
+        "en": "File previews next to the code (besides the editor's Markdown one)"
+      }
+    }
+  ],
   "addon": {
     "host": "http-client",
     "version": ">=1.6",

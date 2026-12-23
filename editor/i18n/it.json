@@ -379,5 +379,13 @@
   "crumbs.label": "Posizione nel file",
   "crumbs.empty": "Cartella vuota",
   "menu.showCrumbs": "Mostra il percorso sopra il codice",
-  "menu.hideCrumbs": "Nascondi il percorso sopra il codice"
+  "menu.hideCrumbs": "Nascondi il percorso sopra il codice",
+  "errors.not_image": "{path} non è un'immagine",
+  "preview.button": "Anteprima",
+  "preview.toggle": "Mostra o nascondi l'anteprima",
+  "preview.close": "Chiudi l'anteprima",
+  "preview.markdown": "Anteprima Markdown",
+  "preview.emptyMd": "Niente da mostrare",
+  "preview.failed": "Anteprima non riuscita: {error}",
+  "keys.preview": "Anteprima (Markdown, OpenAPI)"
 }

@@ -536,6 +536,22 @@ module.exports = function createEditor(ctx) {
 
   // CodeMirror 6 (MIT, vendor/, da scripts/codemirror del repository): il core serve solo i file
   // dichiarati nel manifest
+  // immagini del progetto per l'anteprima Markdown (<img> della stessa origine): solo i tipi di
+  // immagine, con il tipo deciso dall'estensione e niente script (anche negli SVG)
+  const IMAGE_TYPES = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', avif: 'image/avif', bmp: 'image/bmp', ico: 'image/x-icon', svg: 'image/svg+xml' };
+  const MAX_IMAGE = 20 * 1024 * 1024;
+  function image(req, res) {
+    const p = project(req.params.id);
+    const { real, rel } = resolve(p, req.query.path || '');
+    const type = IMAGE_TYPES[path.extname(rel).slice(1).toLowerCase()];
+    if (!type) throw ctx.error(400, 'not_image', { path: rel });
+    const stat = fs.statSync(real);
+    if (!stat.isFile()) throw ctx.error(400, 'not_file', { path: rel });
+    if (stat.size > MAX_IMAGE) throw ctx.error(413, 'too_large', { limit: MAX_IMAGE });
+    res.set({ 'Content-Type': type, 'X-Content-Type-Options': 'nosniff', 'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; sandbox", 'Cache-Control': 'no-cache' });
+    res.send(fs.readFileSync(real));
+  }
+
   function codemirror(req, res) {
     res.type('application/javascript');
     res.set('Cache-Control', req.query.v ? 'public, max-age=31536000, immutable' : 'no-cache');
@@ -549,5 +565,5 @@ module.exports = function createEditor(ctx) {
   lsp = createLsp(ctx, { project, resolve, maxFile: MAX_FILE });
   const lspHandlers = Object.fromEntries(Object.entries(lsp.handlers).map(([k, fn]) => [k, locked(fn)]));
 
-  return { handlers: { tree: locked(tree), readFile: locked(readFile), writeFile: locked(writeFile), create: locked(create), rename: locked(rename), remove: locked(remove), gitStatus: locked(gitStatus), blame: locked(blame), commitInfo: locked(commitInfo), headFile: locked(headFile), phpRoutes: locked(phpRoutes), files: locked(files), search: locked(search), replace: locked(replace), locate: locked(locate), format: locked(format), lint: locked(lint), codemirror, ...lspHandlers }, shutdown: () => lsp.shutdown() };
+  return { handlers: { tree: locked(tree), readFile: locked(readFile), writeFile: locked(writeFile), create: locked(create), rename: locked(rename), remove: locked(remove), gitStatus: locked(gitStatus), blame: locked(blame), commitInfo: locked(commitInfo), headFile: locked(headFile), image: locked(image), phpRoutes: locked(phpRoutes), files: locked(files), search: locked(search), replace: locked(replace), locate: locked(locate), format: locked(format), lint: locked(lint), codemirror, ...lspHandlers }, shutdown: () => lsp.shutdown() };
 };

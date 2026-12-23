@@ -42,6 +42,6 @@ await esbuild.build({
 const pkg = require('./package.json');
 const versions = Object.entries(pkg.devDependencies).filter(([n]) => n !== 'esbuild').map(([n, v]) => `${n}@${v}`).join(', ');
 const code = fs.readFileSync(out, 'utf8');
-fs.writeFileSync(out, `/*! CodeMirror 6 (MIT, https://codemirror.net) and Lezer (MIT): ${versions} */\n${code}`);
+fs.writeFileSync(out, `/*! CodeMirror 6 (MIT, https://codemirror.net), Lezer (MIT) and marked (MIT, https://marked.js.org): ${versions} */\n${code}`);
 console.log(`${path.relative(process.cwd(), out)}: ${(fs.statSync(out).size / 1024).toFixed(0)} KB`);
 })().catch(e => { console.error(e.message); process.exit(1); });

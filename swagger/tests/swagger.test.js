@@ -18,4 +18,8 @@ test('estensione swagger caricata come tab, senza backend', async () => {
     assert.equal((await srv.request('GET', `/ext/swagger/${f}`)).status, 200, f);
   }
   assert.equal((await srv.request('GET', '/api/ext/swagger/anything')).status, 404);
+  // add-on opzionale dell'editor (anteprima OpenAPI): senza editor la sezione funziona lo stesso
+  assert.equal(ext.addonActive, false);
+  assert.equal(ext.addonProblem.code, 'core.ext_addon_host_missing');
+  for (const f of ['addon.js', 'addon.css']) assert.equal((await srv.request('GET', `/ext/swagger/${f}`)).status, 200, f);
 });

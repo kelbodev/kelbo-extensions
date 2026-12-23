@@ -443,3 +443,20 @@ test('git blame: sul testo dell\'editor, nel progetto sottocartella del reposito
   assert.equal((await api('POST', '/projects/app/blame', { path: 'README.md', content: '# app\n' })).json.tracked, false);
   assert.equal((await api('POST', '/projects/web/blame', { path: '../root.txt', content: '' })).status, 400);
 });
+
+test('immagini per l\'anteprima Markdown: solo i tipi di immagine, dentro il progetto, senza script', async () => {
+  fs.writeFileSync(path.join(dir, 'pic.svg'), '<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>');
+  let r = await srv.request('GET', '/api/ext/editor/projects/app/image?path=logo.png');
+  assert.equal(r.status, 200);
+  assert.equal(r.headers['content-type'], 'image/png');
+  assert.equal(r.headers['x-content-type-options'], 'nosniff');
+  r = await srv.request('GET', '/api/ext/editor/projects/app/image?path=pic.svg');
+  assert.equal(r.headers['content-type'], 'image/svg+xml');
+  assert.match(r.headers['content-security-policy'], /sandbox/);
+  assert.equal((await srv.request('GET', '/api/ext/editor/projects/app/image?path=README.md')).status, 400);
+  assert.equal((await srv.request('GET', '/api/ext/editor/projects/app/image?path=../x.png')).status, 400);
+  if (!WIN) {
+    fs.symlinkSync(path.join(outside, 'secret.txt'), path.join(dir, 'out.png'));
+    assert.equal((await srv.request('GET', '/api/ext/editor/projects/app/image?path=out.png')).status, 400);
+  }
+});

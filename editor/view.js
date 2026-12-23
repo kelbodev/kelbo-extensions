@@ -1964,6 +1964,154 @@ export default {
       document.querySelector('[data-copy-sha]')?.addEventListener('click', e => navigator.clipboard?.writeText(e.currentTarget.dataset.copySha).then(() => toast(t('blame.copied'), 'success'), () => {}));
     }
 
+    // ---- anteprima accanto al codice: Markdown qui, gli altri tipi dagli add-on (punto "preview") ----
+    // previewer: { id, label, icon?, matches({ path, lang, text }), mount(el, { path, text, project, open }) →
+    // { update(text), destroy() } }. Uno per scheda; il testo arriva mentre si scrive (poco dopo)
+    const previewers = [];
+    let preview = null; // { tab, kind, el, inst, timer }
+    const previewerOf = tab => {
+      if (!tab || tab.kind !== 'text') return null;
+      const text = editor?.tab === tab ? editor.view.state.doc.toString() : tab.content || '';
+      const info = { path: tab.path, lang: tab.lang, text };
+      return previewers.find(p => { try { return !!p.matches(info); } catch { return false; } }) || null;
+    };
+    // percorso del progetto da un link relativo al file ("../img/a.png#x" da "docs/guida.md")
+    function linkPath(from, href) {
+      const clean = decodeURIComponent(String(href).split(/[?#]/)[0]);
+      if (!clean) return null;
+      const parts = clean.startsWith('/') ? [] : parentOf(from).split('/').filter(Boolean);
+      for (const x of clean.split('/')) {
+        if (!x || x === '.') continue;
+        if (x === '..') { if (!parts.length) return null; parts.pop(); } else parts.push(x);
+      }
+      return parts.join('/') || null;
+    }
+    const slug = text => String(text).toLowerCase().trim().replace(/<[^>]*>/g, '').replace(/[^\p{L}\p{N}\s-]/gu, '').replace(/\s+/g, '-');
+    // Markdown con marked: HTML del testo mostrato come testo, link e immagini controllati
+    // (immagini del progetto dalla rotta image, quelle esterne solo come link: la CSP le blocca)
+    function markdownPreviewer() {
+      return {
+        id: 'markdown', label: () => t('preview.markdown'), icon: 'book-open',
+        matches: ({ lang }) => lang === 'markdown',
+        mount(el, info) {
+          el.classList.add('ed-md');
+          let md = null;
+          const make = () => {
+            const m = new CM.Marked({ gfm: true, breaks: false });
+            m.use({ renderer: {
+              html: ({ text }) => esc(text),
+              heading({ tokens, depth }) { const inner = this.parser.parseInline(tokens); return `<h${depth} id="${esc(slug(inner))}">${inner}</h${depth}>\n`; },
+              link({ href, title, tokens }) {
+                const inner = this.parser.parseInline(tokens);
+                const h = String(href || '');
+                if (/^(javascript|vbscript|data):/i.test(h.trim())) return inner;
+                const ext = /^[a-z][a-z0-9+.-]*:/i.test(h);
+                return `<a href="${esc(h)}" ${title ? `title="${esc(title)}"` : ''} ${ext ? 'target="_blank" rel="noopener noreferrer"' : 'data-md-link="1"'}>${inner}</a>`;
+              },
+              image({ href, title, text }) {
+                const h = String(href || '');
+                if (/^data:image\/(png|jpe?g|gif|webp);/i.test(h)) return `<img src="${esc(h)}" alt="${esc(text)}" ${title ? `title="${esc(title)}"` : ''}>`;
+                if (/^[a-z][a-z0-9+.-]*:/i.test(h) || h.startsWith('//')) return `<a href="${esc(h)}" target="_blank" rel="noopener noreferrer" class="ed-md-ext-img">${icon('image')} ${esc(text || h)}</a>`;
+                const p = linkPath(info.path, h);
+                if (!p) return esc(text);
+                return `<img src="${esc(`/api/ext/editor/projects/${encodeURIComponent(info.project)}/image?path=${encodeURIComponent(p)}`)}" alt="${esc(text)}" ${title ? `title="${esc(title)}"` : ''} loading="lazy">`;
+              },
+            } });
+            return m;
+          };
+          const render = text => {
+            md ||= make();
+            // un blocco per pezzo di primo livello, con la sua riga: lo scorrimento segue l'editor
+            const tokens = md.lexer(text);
+            let line = 1;
+            const out = [];
+            for (const tok of tokens) {
+              const one = [tok]; one.links = tokens.links;
+              if (tok.type !== 'space') out.push(`<div class="ed-md-block" data-line="${line}">${md.parser(one)}</div>`);
+              line += (tok.raw.match(/\n/g) || []).length;
+            }
+            el.innerHTML = out.join('') || `<div class="ed-tree-msg">${esc(t('preview.emptyMd'))}</div>`;
+          };
+          render(info.text);
+          return { update: render, destroy() { el.innerHTML = ''; el.classList.remove('ed-md'); } };
+        },
+      };
+    }
+    function openPreview(tab, show = true) {
+      tab.preview = show;
+      closePreviewPane();
+      if (show && editor?.tab === tab) mountPreview(tab);
+      renderStatus();
+      if (editor) editor.view.requestMeasure();
+    }
+    function closePreviewPane() {
+      if (!preview) return;
+      clearTimeout(preview.timer);
+      try { preview.inst?.destroy?.(); } catch (e) { console.error(e); }
+      preview.el.closest('.ed-preview')?.remove();
+      preview = null;
+    }
+    function mountPreview(tab) {
+      const p = previewerOf(tab);
+      const split = $(ctx.root, 'body').querySelector('.ed-split');
+      if (!p || !split) { tab.preview = false; return; }
+      const pane = document.createElement('section');
+      pane.className = 'ed-preview';
+      pane.innerHTML = `<div class="ed-preview-head">${icon(p.icon || 'eye')}<span>${esc(typeof p.label === 'function' ? p.label() : p.label)}</span>
+        <button type="button" class="btn btn-ghost btn-sm" data-preview-close title="${esc(t('preview.close'))}" aria-label="${esc(t('preview.close'))}">${icon('x')}</button></div>
+        <div class="ed-preview-body"></div>`;
+      split.appendChild(pane);
+      const el = pane.querySelector('.ed-preview-body');
+      preview = { tab, kind: p.id, el, inst: null, timer: null };
+      try {
+        preview.inst = p.mount(el, { path: tab.path, text: editor.view.state.doc.toString(), project: projectId, open: (file, pos) => openFile(file, pos) });
+      } catch (e) {
+        console.error(e);
+        el.innerHTML = `<div class="ed-preview-error">${esc(t('preview.failed', { error: e.message }))}</div>`;
+      }
+      syncPreviewScroll();
+    }
+    function previewAfter(u) {
+      if (!preview || preview.tab !== editor?.tab) return;
+      if (u.docChanged) {
+        clearTimeout(preview.timer);
+        const pv = preview;
+        pv.timer = setTimeout(() => {
+          if (preview !== pv || !editor) return;
+          try { pv.inst?.update?.(editor.view.state.doc.toString()); } catch (e) { console.error(e); }
+          syncPreviewScroll();
+        }, 250);
+      }
+    }
+    // Markdown: il blocco della prima riga in vista dell'editor va in cima all'anteprima
+    function syncPreviewScroll() {
+      if (!preview || preview.kind !== 'markdown' || !editor) return;
+      const view = editor.view;
+      const top = view.lineBlockAtHeight(view.scrollDOM.scrollTop);
+      const line = view.state.doc.lineAt(top.from).number;
+      const body = preview.el;
+      if (view.scrollDOM.scrollTop <= 2) { body.scrollTop = 0; return; }
+      let best = null;
+      for (const b of body.querySelectorAll('[data-line]')) { if (Number(b.dataset.line) <= line) best = b; else break; }
+      if (best) body.scrollTop = best.offsetTop - body.offsetTop;
+    }
+    previewers.push({ ...markdownPreviewer(), builtin: true });
+    // clic nell'anteprima Markdown: link nel progetto e ancore; doppio clic → la riga nel codice
+    $(ctx.root, 'body').addEventListener('click', e => {
+      if (e.target.closest('[data-preview-close]')) { const tab = tabs[current]; if (tab) openPreview(tab, false); return; }
+      const a = e.target.closest('.ed-md a[data-md-link]');
+      if (!a || !preview) return;
+      e.preventDefault();
+      const href = a.getAttribute('href') || '';
+      if (href.startsWith('#')) { preview.el.querySelector(`[id="${CSS.escape(decodeURIComponent(href.slice(1)))}"]`)?.scrollIntoView({ block: 'start' }); return; }
+      const p = linkPath(preview.tab.path, href);
+      if (p) openFile(p);
+    });
+    $(ctx.root, 'body').addEventListener('dblclick', e => {
+      const b = e.target.closest('.ed-md [data-line]');
+      if (b && editor) goTo(Number(b.dataset.line), 1);
+    });
+
     function runExtensions() {
       setRunMarks = CM.StateEffect.define();
       runField = CM.StateField.define({
@@ -2770,6 +2918,7 @@ export default {
         { key: 'F2', run: () => { renameSymbol(); return !!readyServers(editor?.tab, 'rename').length; } },
         { key: 'Mod-Shift-Space', run: view => { showSignature(view); return !!readyServers(editor?.tab, 'signatureHelp').length; } },
         { key: 'F8', run: CM.nextDiagnostic },
+        { key: 'Mod-Shift-v', run: () => { const tab = editor?.tab; if (!previewerOf(tab)) return false; openPreview(tab, !tab.preview); return true; }, preventDefault: true },
         { key: 'Mod-.', run: view => { if (!readyServers(editor?.tab, 'codeAction').length && !editor?.tab.linter) return false; quickFix(view); return true; }, preventDefault: true },
         // file del componente (Angular): il successivo tra .ts, template, stile e test
         { key: 'Alt-o', run: () => nextPart(), preventDefault: true },
@@ -2843,6 +2992,7 @@ export default {
 
     function renderEditor() {
       const body = $(ctx.root, 'body');
+      closePreviewPane();
       if (editor) { keepEditorState(); editor.view.destroy(); editor = null; }
       const tab = tabs[current];
       scheduleOutline(120); // senza editor (nessun file, binario, errore): struttura vuota
@@ -2857,9 +3007,11 @@ export default {
       if (cmFailed) return msg(t('editor.cmFailed'));
       if (!CM) return msg(t('editor.loading', { file: name }));
       ensureState(tab);
-      body.innerHTML = '<div class="ed-code"></div>';
+      closePreviewPane();
+      body.innerHTML = '<div class="ed-split"><div class="ed-code"></div></div>';
       const keepFocus = findDom?.contains(document.activeElement);
-      const view = new CM.EditorView({ state: tab.state, parent: body.firstChild });
+      const view = new CM.EditorView({ state: tab.state, parent: body.querySelector('.ed-code') });
+      view.scrollDOM.addEventListener('scroll', () => { if (preview) requestAnimationFrame(syncPreviewScroll); }, { passive: true });
       editor = { view, tab };
       view.contentDOM.setAttribute('aria-label', tab.path);
       syncConfig(view, tab);
@@ -2886,6 +3038,7 @@ export default {
       applyRunMarks();
       if (tab.lang !== 'http') refreshRoutes(); blameAfter({ docChanged: false, selectionSet: true });
       if (tab.languageServer) { lspOpen(tab); scheduleHints(150); }
+      if (tab.preview) mountPreview(tab);
       scheduleOutline(120);
     }
 
@@ -2912,6 +3065,7 @@ export default {
       if (outlineOpen || crumbsOn) { if (u.docChanged) scheduleOutline(900); else if (u.selectionSet) { if (outlineOpen) queueOutlineMark(); queueCrumbs(); } }
       if (signatureField) signatureAfter(u);
       blameAfter(u);
+      previewAfter(u);
       if (u.docChanged || u.selectionSet) { queueStatus(); if (find.open) queueFindCount(); }
       else if (u.transactions.some(tr => tr.effects.length)) { queueStatus(); if (find.open) queueFindCount(); }
     }
@@ -3469,7 +3623,7 @@ export default {
         [isMac ? '⇧⌥+drag' : 'Shift+Alt+drag', t('keys.rectSelect')], ['Ctrl+Space', t('keys.complete')],
         [`F12 / ${m}+click`, t('keys.definition')], ['Shift+F12', t('keys.references')], ['F2', t('keys.rename')], [`${m}+Shift+Space`, t('keys.signature')],
         [isMac ? '⌥⌘[ / ⌥⌘]' : 'Ctrl+Shift+[ / ]', t('keys.fold')], [`${m}+Shift+\\`, t('keys.bracket')],
-        [`${m}+Shift+M / F8`, t('keys.problems')], [`${m}+.`, t('keys.quickFix')], [isMac ? '⌥O' : 'Alt+O', t('keys.componentPart')], [`${m}+Z / ${m}+Shift+Z`, t('keys.undo')],
+        [`${m}+Shift+M / F8`, t('keys.problems')], [`${m}+.`, t('keys.quickFix')], [`${m}+Shift+V`, t('keys.preview')], [isMac ? '⌥O' : 'Alt+O', t('keys.componentPart')], [`${m}+Z / ${m}+Shift+Z`, t('keys.undo')],
       ];
       ctx.ui.openModal(t('keys.title'), `<table class="ed-keys">${rows.map(([k, v]) => `<tr><td><kbd>${esc(k)}</kbd></td><td>${esc(v)}</td></tr>`).join('')}</table>`,
         `<button class="btn btn-ghost" onclick="UI.closeModal()">${esc(ctx.ui.t('core.action.close'))}</button>`);
@@ -3613,7 +3767,8 @@ export default {
         pos: `<span>${esc(pos)}</span>
         <span>${esc(lines)}</span>
         <span>${esc(lang || t('editor.plain'))}</span>`,
-        actions: `${canDiff(tab.path) ? `<button class="btn btn-ghost btn-sm" data-ed="diff" title="${esc(t('diff.title'))}">${icon('git-compare')} ${esc(t('diff.button'))}</button>` : ''}
+        actions: `${previewerOf(tab) ? `<button class="btn btn-ghost btn-sm ${tab.preview ? 'ed-out-on' : ''}" data-ed="preview" title="${esc(t('preview.toggle'))} (${esc(isMac ? '⌘⇧V' : 'Ctrl+Shift+V')})" aria-label="${esc(t('preview.toggle'))}">${icon('eye')} ${esc(t('preview.button'))}</button>` : ''}
+        ${canDiff(tab.path) ? `<button class="btn btn-ghost btn-sm" data-ed="diff" title="${esc(t('diff.title'))}">${icon('git-compare')} ${esc(t('diff.button'))}</button>` : ''}
         ${tab.formatter && tab.writable ? `<button class="btn btn-ghost btn-sm" data-ed="format" title="${esc(t('format.title'))}">${icon('wand-sparkles')} ${esc(t('format.button'))}</button>` : ''}
         ${httpOn() && lastHttp?.request ? `<button class="btn btn-ghost btn-sm ${httpSending ? 'ed-out-on' : ''}" data-ed="http-last" title="${esc(t('http.rerun', { call: callTitle(lastHttp) }))}" aria-label="${esc(t('http.rerun', { call: callTitle(lastHttp) }))}">${icon('send')}</button><button class="btn btn-ghost btn-sm" data-ed="http-edit" title="${esc(t('http.editSend'))}" aria-label="${esc(t('http.editSend'))}">${icon('pencil')}</button>` : ''}
         ${ctx.hasExtension('npm') ? `<button class="btn btn-ghost btn-sm ${attached ? 'ed-out-on' : ''}" data-ed="output" title="${esc(t('output.button'))}" aria-label="${esc(t('output.button'))}">${icon('square-terminal')}</button>` : ''}
@@ -3630,6 +3785,7 @@ export default {
       if (a === 'save') save(tab);
       else if (a === 'reload') reloadFromDisk(tab);
       else if (a === 'diff') openDiff(tab.path);
+      else if (a === 'preview') openPreview(tab, !tab.preview);
       else if (a === 'format') formatTab(tab);
       else if (a === 'keys') showKeys();
       else if (a === 'sqldb') { const r = e.target.closest('[data-ed]').getBoundingClientRect(); sqlDbMenu(r.left, r.top); }
@@ -3648,6 +3804,18 @@ export default {
     renderEditor();
     loadProjects();
     ctx.bus.on('core:projects-changed', () => loadProjects());
+
+    // add-on dell'editor (punto "preview": l'anteprima OpenAPI dello Swagger, …)
+    ctx.addons?.activate({
+      version: ctx.meta?.version,
+      // previewer: { id, label (testo o () → testo), icon?, matches({ path, lang, text }), mount(el, { path, text, project, open }) → { update(text), destroy() } }
+      addPreview(p) {
+        if (!p || typeof p.id !== 'string' || typeof p.matches !== 'function' || typeof p.mount !== 'function') throw new Error('editor: addPreview needs { id, matches, mount }');
+        const i = previewers.findIndex(x => x.id === p.id);
+        if (i >= 0) previewers.splice(i, 1, p); else previewers.splice(previewers.length - 1, 0, p); // prima del Markdown
+        if (tabs[current]) { renderStatus(); if (tabs[current].preview && !preview) mountPreview(tabs[current]); }
+      },
+    })?.catch?.(e => console.error(e));
 
     // stato git ripreso quando si torna nella sezione e ogni 15 s mentre è visibile
     const gitTimer = setInterval(() => { if (ctx.isActive() && document.visibilityState === 'visible') loadGit(); }, 15000);

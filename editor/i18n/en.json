@@ -379,5 +379,13 @@
   "crumbs.label": "Location in the file",
   "crumbs.empty": "Empty folder",
   "menu.showCrumbs": "Show the path above the code",
-  "menu.hideCrumbs": "Hide the path above the code"
+  "menu.hideCrumbs": "Hide the path above the code",
+  "errors.not_image": "{path} is not an image",
+  "preview.button": "Preview",
+  "preview.toggle": "Show or hide the preview",
+  "preview.close": "Close the preview",
+  "preview.markdown": "Markdown preview",
+  "preview.emptyMd": "Nothing to show",
+  "preview.failed": "Preview failed: {error}",
+  "keys.preview": "Preview (Markdown, OpenAPI)"
 }

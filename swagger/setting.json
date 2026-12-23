@@ -17,5 +17,15 @@
     "sidebar": "sidebar.html",
     "js": "view.js",
     "css": "style.css"
+  },
+  "addon": {
+    "host": "editor",
+    "version": ">=2.15",
+    "js": "addon.js",
+    "css": "addon.css",
+    "points": [
+      "preview"
+    ],
+    "optional": true
   }
 }
