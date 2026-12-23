@@ -4,6 +4,8 @@ All notable changes to the `editor` extension. The format follows [Keep a Change
 
 ## [Unreleased]
 
+## [2.7.0] - 2026-12-23
+
 ### Added
 - Messages that a language server addresses to the user (`window/showMessage`, `window/showMessageRequest`) are shown as notifications, with the name of the server; before, only errors and warnings ended up in the server's log.
 
