@@ -278,6 +278,7 @@ export default {
         if (choice === 'save') { for (const tb of unsaved) if (!(await save(tb))) { renderProjects(); return; } }
         else if (choice !== 'discard') { renderProjects(); return; }
       }
+      persistTabs(); // posizioni del progetto che si lascia
       projectId = id;
       try { localStorage.setItem(STORE, id); } catch { /* solo per questa pagina */ }
       dirs.clear(); expanded.clear(); targetDir = ''; fileList = null; searchState.results = null; renderResults();
@@ -292,9 +293,12 @@ export default {
     // Schede aperte di ogni progetto, riaperte al ricaricamento della pagina (nel browser solo
     // percorsi e posizioni: il testo si rilegge dal disco)
     const TABS_STORE = 'kelbo.editor.tabs';
+    // progetto le cui schede salvate sono già state lette: prima di allora non si salva niente, se no
+    // l'elenco vuoto del momento del cambio di progetto (o dell'avvio) cancellerebbe quello salvato
+    let tabsLoadedFor = null;
     const readTabsStore = () => { try { const v = JSON.parse(localStorage.getItem(TABS_STORE)); return v && typeof v === 'object' ? v : {}; } catch { return {}; } };
     function persistTabs() {
-      if (!projectId || locked) return;
+      if (!projectId || locked || tabsLoadedFor !== projectId) return;
       keepEditorState();
       const all = readTabsStore();
       const list = tabs.filter(tb => tb.kind !== 'error').slice(0, 30).map(tb => ({ p: tb.path, s: tb.sel, r: tb.scroll }));
@@ -304,13 +308,19 @@ export default {
     }
     async function restoreTabs() {
       const saved = readTabsStore()[projectId];
-      if (tabs.length || !Array.isArray(saved?.tabs) || !saved.tabs.length) return;
       const id = projectId;
+      if (tabsLoadedFor === id) return;
+      tabsLoadedFor = id;
+      if (!Array.isArray(saved?.tabs) || !saved.tabs.length) { persistTabs(); return; }
+      // file aperti prima che il ripristino arrivasse (un link dalle uscite): restano, dopo quelli salvati
+      const opened = tabs.filter(tb => !saved.tabs.some(x => x?.p === tb.path));
       const pair = v => (Array.isArray(v) && v.length === 2 && v.every(Number.isFinite) ? v : [0, 0]);
-      tabs = saved.tabs.filter(x => typeof x?.p === 'string' && x.p).map(x => ({ path: x.p, kind: 'loading', lang: languageOf(x.p), scroll: pair(x.r), sel: pair(x.s), restored: true }));
-      current = tabs.length ? Math.max(0, tabs.findIndex(tb => tb.path === saved.current)) : -1;
+      const active = opened.length ? tabs[current]?.path : saved.current;
+      const restored = saved.tabs.filter(x => typeof x?.p === 'string' && x.p).map(x => ({ path: x.p, kind: 'loading', lang: languageOf(x.p), scroll: pair(x.r), sel: pair(x.s), restored: true }));
+      tabs = [...restored, ...opened];
+      current = tabs.length ? Math.max(0, tabs.findIndex(tb => tb.path === active)) : -1;
       renderTabs(); renderEditor();
-      await Promise.all(tabs.map(tb => loadInto(tb)));
+      await Promise.all(restored.map(tb => loadInto(tb)));
       if (id !== projectId || !tabs.some(tb => tb.gone)) return;
       // spariti dal disco nel frattempo: via, senza messaggi
       const cur = tabs[current];

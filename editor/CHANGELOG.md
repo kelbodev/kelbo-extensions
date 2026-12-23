@@ -4,6 +4,9 @@ All notable changes to the `editor` extension. The format follows [Keep a Change
 
 ## [Unreleased]
 
+### Fixed
+- **The open files of each project are remembered** (in the browser, not in the configuration): switching to another project and back, or opening Kelbo again the next day, gives back the same tabs, the active one and the cursor position. Before, switching project wiped the saved tabs of the project being opened, so they were restored only by reloading the page. Files opened by a link before the restore arrives stay open, after the saved ones.
+
 ## [2.1.1] - 2026-12-23
 
 ### Fixed
