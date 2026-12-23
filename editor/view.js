@@ -620,6 +620,28 @@ export default {
       keepEditorState();
       current = i;
       renderTabs(); renderEditor(); renderTree();
+      revealInTree(tabs[i]?.path);
+    }
+    // file della scheda attiva nell'albero: cartelle aperte fino a lui (lette se serve) e riga in vista
+    let revealSeq = 0;
+    async function revealInTree(file) {
+      if (!file || !projectId || locked) return;
+      const seq = ++revealSeq;
+      const chain = [];
+      for (let d = parentOf(file); d; d = parentOf(d)) chain.unshift(d);
+      for (const d of chain) {
+        expanded.add(d);
+        if (!dirs.has(d) || dirs.get(d)?.error) {
+          try { dirs.set(d, await api.tree(d, false)); } catch { break; }
+          if (seq !== revealSeq) return; // nel frattempo un'altra scheda
+        }
+      }
+      renderTree();
+      requestAnimationFrame(() => {
+        if (seq !== revealSeq) return;
+        const node = [...$(ctx.sidebar, 'tree').querySelectorAll('[data-file]')].find(n => n.dataset.file === file);
+        node?.scrollIntoView({ block: 'nearest' });
+      });
     }
     async function closeTab(i) {
       const tab = tabs[i];
@@ -950,11 +972,17 @@ export default {
       } else if (type === 'message') {
         // messaggio del server per l'utente: con il nome del server
         toast(`${pick(data.title)}: ${data.message}`, data.type === 1 ? 'error' : 'info');
+      } else if (type === 'progress') {
+        for (const tab of tabs) {
+          const s = tab.lsp?.servers.find(x => x.key === data.key);
+          if (s) s.progress = data.progress || null;
+        }
+        queueStatus();
       } else if (type === 'state') {
         for (const tab of tabs) {
           const s = tab.lsp?.servers.find(x => x.key === data.key);
           if (!s) continue;
-          Object.assign(s, { state: data.state, error: data.error });
+          Object.assign(s, { state: data.state, error: data.error, progress: data.progress || null });
           if (data.state !== 'ready') { tab.lsp.dead = true; diagsOf(tab.path).delete(data.key); }
         }
         if (editor && tabs[current] === editor.tab) { refreshDiagnostics(); queueStatus(); scheduleHints(0); scheduleOutline(0); }
@@ -2963,9 +2991,14 @@ export default {
       const lspChips = !tab.languageServer ? '' : tab.lspOpening && !tab.lsp?.servers.length
         ? `<button class="btn btn-ghost btn-sm ed-lsp" data-ed="lsp" title="${esc(t('lsp.starting'))}">${icon('loader-circle')} ${esc(t('lsp.starting'))}</button>`
         : (tab.lsp?.servers || []).map(s => {
-          const ic = s.state === 'ready' ? 'braces' : s.state === 'unavailable' ? 'circle-slash' : s.state === 'starting' ? 'loader-circle' : 'circle-alert';
-          const title = `${pick(s.title)} · ${t(`lsp.state.${s.state}`)}${s.error ? ` — ${reasonText(s.error)}` : ''}`;
-          return `<button class="btn btn-ghost btn-sm ed-lsp ed-lsp-${esc(s.state)}" data-ed="lsp" title="${esc(title)}">${icon(ic)} ${esc(pick(s.title))}</button>`;
+          // lavoro in corso (indicizzazione…): rotellina e percentuale; errori e definizioni arrivano dopo
+          const busy = s.state === 'ready' && s.progress ? s.progress : null;
+          const ic = busy ? 'loader-circle' : s.state === 'ready' ? 'braces' : s.state === 'unavailable' ? 'circle-slash' : s.state === 'starting' ? 'loader-circle' : 'circle-alert';
+          const indexing = busy && /index/i.test(busy.title || '');
+          const work = busy ? [indexing ? t('lsp.indexing') : busy.title, busy.message].filter(Boolean).join(' · ') || t('lsp.working') : '';
+          const pct = busy && busy.percentage != null ? ` ${fmt.number(busy.percentage)}%` : '';
+          const title = `${pick(s.title)} · ${busy ? `${work}${pct}\n${t('lsp.busyHint')}` : t(`lsp.state.${s.state}`)}${s.error ? ` — ${reasonText(s.error)}` : ''}`;
+          return `<button class="btn btn-ghost btn-sm ed-lsp ed-lsp-${esc(s.state)} ${busy ? 'ed-lsp-busy' : ''}" data-ed="lsp" title="${esc(title)}">${icon(ic)} ${esc(pick(s.title))}${busy ? `<span class="ed-lsp-work">${esc(indexing ? t('lsp.indexingShort') : t('lsp.working'))}${esc(pct)}</span>` : ''}</button>`;
         }).join('');
       const gs = gitOf(tab.path, false);
       setStatus({

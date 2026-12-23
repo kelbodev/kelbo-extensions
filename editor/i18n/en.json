@@ -314,5 +314,9 @@
   "http.bodyNone": "None",
   "http.bodyText": "Text",
   "http.bodyFixed": "The body (file or multipart) stays the one of the request: change it in the HTTP section.",
-  "http.sectionGone": "The HTTP section of this call no longer exists"
+  "http.sectionGone": "The HTTP section of this call no longer exists",
+  "lsp.indexing": "Indexing the project",
+  "lsp.indexingShort": "indexing",
+  "lsp.working": "working",
+  "lsp.busyHint": "Until it is done, errors, definitions and completions may be missing"
 }

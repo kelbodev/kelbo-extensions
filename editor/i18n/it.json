@@ -314,5 +314,9 @@
   "http.bodyNone": "Nessuno",
   "http.bodyText": "Testo",
   "http.bodyFixed": "Il corpo (file o multipart) resta quello della richiesta: si cambia nel modulo HTTP.",
-  "http.sectionGone": "La sezione HTTP di questa chiamata non esiste più"
+  "http.sectionGone": "La sezione HTTP di questa chiamata non esiste più",
+  "lsp.indexing": "Indicizzazione del progetto",
+  "lsp.indexingShort": "indicizza",
+  "lsp.working": "al lavoro",
+  "lsp.busyHint": "Finché non ha finito, errori, definizioni e completamenti possono mancare"
 }

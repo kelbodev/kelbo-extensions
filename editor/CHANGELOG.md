@@ -4,6 +4,10 @@ All notable changes to the `editor` extension. The format follows [Keep a Change
 
 ## [Unreleased]
 
+### Added
+- **Language server at work**: while a server indexes the project or does other long work (`$/progress`, and Intelephense's own indexing notices), its chip in the status bar spins and shows the percentage (*PHP · indexing 42%*); the tooltip says what it is doing (e.g. *150 of 805 files*) and that errors, definitions and completions may be missing until it is done.
+- **Active file in the tree**: switching to a tab opens the folders down to its file in the sidebar, highlights it and scrolls it into view.
+
 ## [2.11.0] - 2026-12-23
 
 ### Added

@@ -66,7 +66,7 @@ function createLsp(ctx, { project, resolve, maxFile }) {
     for (const send of subscribers.get(projectId) || []) send(type, data);
   }
   const serverInfo = s => ({
-    key: s.key, title: s.title, state: s.state, error: s.error || null,
+    key: s.key, title: s.title, state: s.state, error: s.error || null, progress: progressOf(s),
     capabilities: s.caps ? capabilitiesOf(s.caps) : null,
   });
   function setState(s, state, error = null) {
@@ -186,9 +186,44 @@ function createLsp(ctx, { project, resolve, maxFile }) {
       if (where.path) setDiagnostics(s, where.path, msg.params.diagnostics);
     } else if (msg.method === 'window/showMessage') {
       notifyUser(s, msg.params);
+    } else if (msg.method === '$/progress') {
+      onProgress(s, msg.params?.token, msg.params?.value);
+    } else if (msg.method === 'indexingStarted') { // Intelephense: indicizzazione del progetto
+      onProgress(s, '$indexing', { kind: 'begin', title: 'indexing' });
+    } else if (msg.method === 'indexingEnded') {
+      onProgress(s, '$indexing', { kind: 'end' });
     } else if (msg.method === 'window/logMessage') {
       if ((msg.params?.type || 4) <= 2) addLog(s, msg.params?.message || '');
     }
+  }
+
+  // Lavoro in corso del server ($/progress: indicizzazione, analisi del progetto…): il più recente,
+  // al frontend al massimo ogni 400 ms; finché c'è, errori e definizioni possono mancare
+  function onProgress(s, token, value) {
+    if ((typeof token !== 'string' && typeof token !== 'number') || !value || typeof value !== 'object') return;
+    if (!s.progress) s.progress = new Map();
+    const key = String(token);
+    const text = v => (typeof v === 'string' ? v.slice(0, 200) : undefined);
+    if (value.kind === 'end') s.progress.delete(key);
+    else {
+      const prev = s.progress.get(key) || {};
+      const pct = Number(value.percentage);
+      s.progress.set(key, {
+        title: text(value.title) ?? prev.title ?? '',
+        message: text(value.message) ?? prev.message ?? '',
+        percentage: Number.isFinite(pct) ? Math.max(0, Math.min(100, Math.round(pct))) : prev.percentage ?? null,
+      });
+    }
+    const flush = () => {
+      s.progressTimer = null;
+      publish(s.projectId, 'progress', { key: s.key, progress: progressOf(s) });
+    };
+    if (value.kind === 'end' || value.kind === 'begin') { clearTimeout(s.progressTimer); flush(); return; }
+    if (!s.progressTimer) s.progressTimer = setTimeout(flush, 400);
+  }
+  function progressOf(s) {
+    if (!s.progress?.size || s.state !== 'ready') return null;
+    return [...s.progress.values()].pop();
   }
 
   // messaggi del server per l'utente (window/showMessage, showMessageRequest): all'editor, che li
@@ -248,6 +283,7 @@ function createLsp(ctx, { project, resolve, maxFile }) {
     if (s.exited) return;
     s.exited = true;
     clearTimeout(s.pullTimer);
+    clearTimeout(s.progressTimer); s.progressTimer = null; s.progress?.clear();
     for (const p of s.pending.values()) p.fail(new Error('language server stopped'));
     s.pending.clear();
     if (servers.get(s.key) === s) servers.delete(s.key);
@@ -561,7 +597,7 @@ const CLIENT_CAPABILITIES = {
     inlayHint: { dynamicRegistration: false },
     documentSymbol: { dynamicRegistration: false, hierarchicalDocumentSymbolSupport: true },
   },
-  window: { workDoneProgress: false },
+  window: { workDoneProgress: true },
 };
 
 // capacità del server che il frontend usa
