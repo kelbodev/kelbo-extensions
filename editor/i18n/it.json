@@ -375,5 +375,9 @@
   "blame.copySha": "Copia l'identificativo",
   "blame.copied": "Identificativo del commit copiato",
   "menu.showBlame": "Mostra l'autore della riga",
-  "menu.hideBlame": "Nascondi l'autore della riga"
+  "menu.hideBlame": "Nascondi l'autore della riga",
+  "crumbs.label": "Posizione nel file",
+  "crumbs.empty": "Cartella vuota",
+  "menu.showCrumbs": "Mostra il percorso sopra il codice",
+  "menu.hideCrumbs": "Nascondi il percorso sopra il codice"
 }

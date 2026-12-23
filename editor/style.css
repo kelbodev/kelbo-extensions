@@ -257,3 +257,13 @@
 .ed-commit-body,.ed-commit-stat{white-space:pre-wrap;font-size:12px;background:var(--surface2);padding:8px 10px;border-radius:6px;max-height:40vh;overflow:auto}
 .ed-commit-meta{display:flex;align-items:center;gap:6px;color:var(--muted);font-size:12.5px;margin:6px 0}
 .ed-commit-meta svg{width:13px;height:13px}
+/* breadcrumb sopra il codice */
+.ed-crumbs{display:flex;align-items:center;gap:0;padding:2px 8px;border-bottom:1px solid var(--border);background:var(--bg);font-size:12px;color:var(--muted);overflow-x:auto;white-space:nowrap;scrollbar-width:none;flex-shrink:0;min-height:24px}
+.ed-crumbs::-webkit-scrollbar{display:none}
+.ed-crumb{display:inline-flex;align-items:center;gap:4px;background:none;border:none;color:inherit;cursor:pointer;padding:2px 4px;border-radius:4px;font:inherit}
+.ed-crumb:hover{background:var(--surface2);color:var(--text)}
+.ed-crumb svg{width:13px;height:13px;flex-shrink:0}
+.ed-crumb-file{color:var(--text)}
+.ed-crumb-sep{display:inline-flex;opacity:.5}
+.ed-crumb-sep svg{width:12px;height:12px}
+.ed-is-locked .ed-crumbs{display:none}

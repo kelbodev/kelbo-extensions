@@ -189,6 +189,11 @@ export default {
     let editor = null;            // { view (EditorView), tab }
     let langStamp = 0;            // lingua di Kelbo cambiata: frasi di CodeMirror da rifare
     let gitInfo = null;           // { repo, branch, files } del progetto
+    let outline = { tab: null, doc: null, list: [], filter: '' }, outlineTimer = null, outlineSeq = 0;
+    // breadcrumb sopra il codice (prima di ogni renderTabs)
+    const CRUMBS_STORE = 'kelbo.editor.crumbs';
+    let crumbsOn = localStorage.getItem(CRUMBS_STORE) !== '0';
+    let crumbsHtml = '';
     let gitOf = () => null;       // percorso → stato git
     let gitSeq = 0;
     let locked = false;           // master password bloccata: niente albero, schede né testo a vista
@@ -699,6 +704,7 @@ export default {
           <button class="ed-tab-close" data-close="${i}" title="${esc(t('editor.close'))}" aria-label="${esc(t('editor.close'))}">${icon('x')}</button>
         </div>`).join('');
       persistTabs();
+      renderCrumbs();
     }
     $(ctx.root, 'tabs').addEventListener('click', e => {
       const c = e.target.closest('[data-close]');
@@ -2287,7 +2293,6 @@ export default {
     const OUTLINE_STORE = 'kelbo.editor.outline';
     const SYMBOL_KINDS = { 2: ['module', 'package'], 3: ['namespace', 'braces'], 4: ['package', 'package'], 5: ['class', 'box'], 6: ['method', 'square-function'], 7: ['property', 'tag'], 8: ['field', 'tag'], 9: ['constructor', 'hammer'], 10: ['enum', 'list-ordered'], 11: ['interface', 'component'], 12: ['function', 'square-function'], 13: ['variable', 'variable'], 14: ['constant', 'pi'], 22: ['enumMember', 'list'], 23: ['struct', 'box'], 26: ['type', 'type'], 15: ['string', 'quote'], 18: ['array', 'brackets'], 19: ['object', 'braces'] };
     let outlineOpen = (() => { try { return localStorage.getItem(OUTLINE_STORE) !== '0'; } catch { return true; } })();
-    let outline = { tab: null, doc: null, list: [], filter: '' }, outlineTimer = null, outlineSeq = 0;
     // simboli dall'albero sintattico (nomi dei nodi dei parser di CodeMirror per JS/TS, PHP, Python, CSS, Markdown)
     const TREE_SYMBOLS = {
       ClassDeclaration: 5, ClassDefinition: 5, InterfaceDeclaration: 11, EnumDeclaration: 10, TypeAliasDeclaration: 26, TraitDeclaration: 11,
@@ -2338,7 +2343,7 @@ export default {
       outlineTimer = setTimeout(loadOutline, delay);
     }
     async function loadOutline() {
-      if (!outlineOpen || locked) { renderOutline(); return; }
+      if ((!outlineOpen && !crumbsOn) || locked) { renderOutline(); renderCrumbs(); return; }
       const tab = editor?.tab;
       if (!tab) { outline = { ...outline, tab: null, doc: null, list: [] }; renderOutline(); return; }
       const seq = ++outlineSeq;
@@ -2353,6 +2358,96 @@ export default {
       const sortRec = arr => { arr.sort((a, b) => a.at.line - b.at.line || a.at.character - b.at.character); arr.forEach(x => sortRec(x.children || [])); return arr; };
       outline = { ...outline, tab, doc, list: sortRec(list) };
       renderOutline();
+      renderCrumbs();
+    }
+
+    // ---- breadcrumb: cartelle › file › simboli che contengono il cursore ----
+    // catena dei simboli che contengono il cursore (dal più esterno)
+    function symbolChain(line, character) {
+      const inside = s => {
+        const a = s.range.start, z = s.range.end;
+        return (line > a.line || (line === a.line && character >= a.character)) && (line < z.line || (line === z.line && character <= z.character));
+      };
+      const chain = [];
+      let level = outline.list;
+      for (;;) {
+        const hit = (level || []).find(inside);
+        if (!hit) break;
+        chain.push({ sym: hit, siblings: level });
+        level = hit.children;
+      }
+      return chain;
+    }
+    function renderCrumbs() {
+      const el = $(ctx.root, 'crumbs');
+      if (!el) return;
+      const tab = tabs[current];
+      const show = crumbsOn && !locked && !!tab;
+      el.hidden = !show;
+      if (!show) { crumbsHtml = ''; el.innerHTML = ''; return; }
+      const parts = tab.path.split('/');
+      const sep = `<span class="ed-crumb-sep">${icon('chevron-right')}</span>`;
+      const html = [];
+      parts.slice(0, -1).forEach((name, i) => html.push(`<button type="button" class="ed-crumb" data-crumb-dir="${esc(parts.slice(0, i + 1).join('/'))}">${esc(name)}</button>`));
+      html.push(`<button type="button" class="ed-crumb ed-crumb-file" data-crumb-file="1">${icon('file')}<span>${esc(parts[parts.length - 1])}</span></button>`);
+      if (editor?.tab === tab && outline.tab === tab) {
+        const st = editor.view.state, head = st.selection.main.head, l = st.doc.lineAt(head);
+        symbolChain(l.number - 1, head - l.from).forEach((c, i) => {
+          const [kn, ic] = SYMBOL_KINDS[c.sym.kind] || ['symbol', 'dot'];
+          html.push(`<button type="button" class="ed-crumb ed-sym-${kn}" data-crumb-sym="${i}">${icon(ic)}<span>${esc(c.sym.name)}</span></button>`);
+        });
+      }
+      const out = html.join(sep);
+      if (out === crumbsHtml) return;
+      crumbsHtml = out;
+      el.innerHTML = out;
+      el.scrollLeft = el.scrollWidth;
+    }
+    let crumbsQueued = false;
+    function queueCrumbs() {
+      if (crumbsQueued || !crumbsOn) return;
+      crumbsQueued = true;
+      requestAnimationFrame(() => { crumbsQueued = false; renderCrumbs(); });
+    }
+    const symItems = list => list.slice(0, 200).map(s => {
+      const [, ic] = SYMBOL_KINDS[s.kind] || ['symbol', 'dot'];
+      return { icon: ic, label: s.name, action: () => goTo(s.at.line + 1, s.at.character + 1) };
+    });
+    $(ctx.root, 'crumbs').addEventListener('click', async e => {
+      const b = e.target.closest('.ed-crumb');
+      const tab = tabs[current];
+      if (!b || !tab) return;
+      const r = b.getBoundingClientRect(), x = r.left, y = r.bottom + 2;
+      if (b.dataset.crumbDir !== undefined) {
+        // la cartella: i suoi file da aprire e le sottocartelle da mostrare nell'albero
+        const dir = b.dataset.crumbDir;
+        let listing = dirs.get(dir);
+        if (!listing?.entries) { try { listing = await api.tree(dir, false); dirs.set(dir, listing); } catch { return; } }
+        const entries = listing.entries.slice(0, 300);
+        ctx.ui.contextMenu(x, y, entries.length ? entries.map(en => {
+          const p = dir ? `${dir}/${en.name}` : en.name;
+          return en.type === 'dir'
+            ? { icon: 'folder', label: en.name, action: () => revealInTree(`${p}/`) }
+            : { icon: 'file', label: en.name, disabled: p === tab.path, action: () => openFile(p) };
+        }) : [{ label: t('crumbs.empty'), disabled: true }]);
+      } else if (b.dataset.crumbFile) {
+        const items = outline.tab === tab ? symItems(outline.list) : [];
+        ctx.ui.contextMenu(x, y, [
+          ...(items.length ? [...items, 'separator'] : []),
+          { icon: 'folder-tree', label: t('tabs.reveal'), action: () => revealInTree(tab.path) },
+          { icon: 'copy', label: t('tabs.copyPath'), action: () => navigator.clipboard?.writeText(tab.path).then(() => toast(t('tabs.copied', { path: tab.path }), 'success'), () => {}) },
+        ]);
+      } else if (b.dataset.crumbSym !== undefined && editor?.tab === tab) {
+        const st = editor.view.state, head = st.selection.main.head, l = st.doc.lineAt(head);
+        const c = symbolChain(l.number - 1, head - l.from)[Number(b.dataset.crumbSym)];
+        if (c) ctx.ui.contextMenu(x, y, symItems(c.siblings));
+      }
+    });
+    function toggleCrumbs() {
+      crumbsOn = !crumbsOn;
+      localStorage.setItem(CRUMBS_STORE, crumbsOn ? '1' : '0');
+      renderCrumbs();
+      if (crumbsOn) scheduleOutline(0);
     }
     function renderOutline() {
       const box = $(ctx.sidebar, 'outline');
@@ -2441,6 +2536,7 @@ export default {
         { label: t(stickyOn ? 'menu.hideSticky' : 'menu.showSticky'), icon: stickyOn ? 'pin-off' : 'pin', action: toggleSticky },
         ...(CM.showMinimap ? [{ label: t(minimapOn ? 'menu.hideMinimap' : 'menu.showMinimap'), icon: 'map', action: toggleMinimap }] : []),
         ...(readyServers(tab, 'inlayHint').length ? [ { label: t(hintsOn ? 'menu.hideHints' : 'menu.showHints'), icon: hintsOn ? 'eye-off' : 'eye', action: toggleHints }] : []),
+        { label: t(crumbsOn ? 'menu.hideCrumbs' : 'menu.showCrumbs'), icon: 'chevrons-right', action: toggleCrumbs },
         ...(gitOn() ? [{ label: t(blameOn ? 'menu.hideBlame' : 'menu.showBlame'), icon: blameOn ? 'user-x' : 'user-round-search', action: toggleBlame }] : []),
       );
       ctx.ui.contextMenu(e.clientX, e.clientY, items);
@@ -2813,7 +2909,7 @@ export default {
         if (tab.lsp) scheduleLspSync(tab);
       }
       if (hintsField && (u.docChanged || u.viewportChanged)) scheduleHints(u.docChanged ? 600 : 250);
-      if (outlineOpen) { if (u.docChanged) scheduleOutline(900); else if (u.selectionSet) queueOutlineMark(); }
+      if (outlineOpen || crumbsOn) { if (u.docChanged) scheduleOutline(900); else if (u.selectionSet) { if (outlineOpen) queueOutlineMark(); queueCrumbs(); } }
       if (signatureField) signatureAfter(u);
       blameAfter(u);
       if (u.docChanged || u.selectionSet) { queueStatus(); if (find.open) queueFindCount(); }

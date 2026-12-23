@@ -375,5 +375,9 @@
   "blame.copySha": "Copy the id",
   "blame.copied": "Commit id copied",
   "menu.showBlame": "Show the author of the line",
-  "menu.hideBlame": "Hide the author of the line"
+  "menu.hideBlame": "Hide the author of the line",
+  "crumbs.label": "Location in the file",
+  "crumbs.empty": "Empty folder",
+  "menu.showCrumbs": "Show the path above the code",
+  "menu.hideCrumbs": "Hide the path above the code"
 }
