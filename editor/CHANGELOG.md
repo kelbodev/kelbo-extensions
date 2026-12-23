@@ -4,6 +4,9 @@ All notable changes to the `editor` extension. The format follows [Keep a Change
 
 ## [Unreleased]
 
+### Fixed
+- **Find (Ctrl/⌘+F) kept only the last letter typed**: while typing, the jump to the first result selected the whole text of the field, so the next letter replaced it. Enter and Shift+Enter no longer select it either, so you can go on typing after moving to the next result.
+
 ## [2.2.0] - 2026-12-23
 
 ### Added

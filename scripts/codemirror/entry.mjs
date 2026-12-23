@@ -2,11 +2,11 @@
 export { EditorState, EditorSelection, Compartment, StateEffect, StateField, RangeSet, RangeSetBuilder, Prec, Annotation, Transaction } from '@codemirror/state';
 export { EditorView, keymap, lineNumbers, highlightActiveLine, highlightActiveLineGutter, drawSelection, dropCursor, rectangularSelection, crosshairCursor, highlightSpecialChars, gutter, GutterMarker, Decoration, ViewPlugin, WidgetType, scrollPastEnd, hoverTooltip, showTooltip, closeHoverTooltips } from '@codemirror/view';
 export { defaultKeymap, history, historyKeymap, indentWithTab, toggleComment, undo, redo, cursorMatchingBracket, selectAll, insertNewlineAndIndent, indentMore, indentLess } from '@codemirror/commands';
-export { syntaxHighlighting, HighlightStyle, indentOnInput, bracketMatching, foldGutter, foldKeymap, codeFolding, indentUnit, StreamLanguage, LanguageSupport, syntaxTree, getIndentUnit } from '@codemirror/language';
+export { syntaxHighlighting, HighlightStyle, indentOnInput, bracketMatching, foldGutter, foldKeymap, codeFolding, indentUnit, StreamLanguage, LanguageSupport, syntaxTree, getIndentUnit, foldable, ensureSyntaxTree } from '@codemirror/language';
 export { search, SearchQuery, setSearchQuery, getSearchQuery, findNext, findPrevious, replaceNext, replaceAll, openSearchPanel, closeSearchPanel, searchPanelOpen, selectNextOccurrence, selectMatches, highlightSelectionMatches } from '@codemirror/search';
 export { autocompletion, completionKeymap, closeBrackets, closeBracketsKeymap, completeAnyWord, startCompletion, acceptCompletion, insertCompletionText, pickedCompletion, closeCompletion } from '@codemirror/autocomplete';
 export { linter, lintGutter, setDiagnostics, lintKeymap, openLintPanel, closeLintPanel, forceLinting, diagnosticCount, nextDiagnostic } from '@codemirror/lint';
-export { tags } from '@lezer/highlight';
+export { tags, highlightTree } from '@lezer/highlight';
 
 import { javascript } from '@codemirror/lang-javascript';
 import { parseMixed } from '@lezer/common';

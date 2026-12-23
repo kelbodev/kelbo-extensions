@@ -1621,11 +1621,7 @@ export default {
         find[k] = e.target.value;
         applyQuery();
         // mentre si scrive: il primo risultato dal punto in cui si era
-        if (k === 'q' && editor && find.q) {
-          const { view } = editor;
-          view.dispatch({ selection: { anchor: view.state.selection.main.from } });
-          CM.findNext(view);
-        }
+        if (k === 'q' && editor && find.q) goToMatch(editor.view, 1, editor.view.state.selection.main.from);
       });
       dom.addEventListener('click', e => {
         const o = e.target.closest('[data-fopt]')?.dataset.fopt;
@@ -1715,9 +1711,32 @@ export default {
       find.open = false;
       if (editor) { CM.closeSearchPanel(editor.view); editor.view.focus(); }
     }
+    // risultato successivo (o precedente) da una posizione, ricominciando dall'altro capo del file.
+    // Non con findNext/findPrevious di CodeMirror: con il campo di ricerca attivo ne selezionano tutto
+    // il testo, e la lettera scritta dopo lo sostituirebbe
+    function goToMatch(view, dir, from) {
+      const q = CM.getSearchQuery(view.state);
+      if (!q.search || !q.valid) return false;
+      const st = view.state;
+      let found = null;
+      if (dir > 0) {
+        const first = c => { const r = c.next(); return r.done ? null : r.value; };
+        found = first(q.getCursor(st, from)) || first(q.getCursor(st, 0, from));
+      } else {
+        let last = null, any = null, n = 0;
+        const cur = q.getCursor(st);
+        for (let r = cur.next(); !r.done && n < FIND_MAX * 10; r = cur.next(), n++) { if (r.value.to <= from) last = r.value; any = r.value; }
+        found = last || any;
+      }
+      if (!found) return false;
+      view.dispatch({ selection: { anchor: found.from, head: found.to }, scrollIntoView: true, userEvent: 'select.search' });
+      return true;
+    }
     function findStep(dir) {
       if (!editor || !find.q) return;
-      (dir > 0 ? CM.findNext : CM.findPrevious)(editor.view);
+      const { view } = editor;
+      const sel = view.state.selection.main;
+      goToMatch(view, dir, dir > 0 ? sel.to : sel.from);
     }
     function replaceOne() {
       if (!editor || !editor.tab.writable || !find.q) return;
