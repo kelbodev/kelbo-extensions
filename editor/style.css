@@ -219,3 +219,9 @@
 .ed .ed-route-run{color:var(--ext-color);cursor:pointer;display:flex;align-items:center;justify-content:center;width:100%;height:100%;opacity:.75}
 .ed .ed-route-run:hover{opacity:1}
 .ed .ed-route-run svg{width:12px;height:12px}
+/* modifica della chiamata HTTP prima di rinviarla */
+.ed-http-edit{display:flex;flex-direction:column;gap:12px}
+.ed-http-edit-line{display:flex;gap:8px}
+.ed-http-edit-line select{flex:0 0 110px}
+.ed-http-edit-text{font-family:var(--font);font-size:12px;resize:vertical}
+.ed-http-edit textarea:disabled{opacity:.5}

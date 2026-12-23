@@ -302,5 +302,17 @@
   "http.sending": "Invio in corso…",
   "http.truncated": "troncata",
   "http.urlTitle": "URL per {route}",
-  "http.userUnknown": "Tipologia di utenza «{user}» non trovata nella sezione {section}"
+  "http.userUnknown": "Tipologia di utenza «{user}» non trovata nella sezione {section}",
+  "http.editTitle": "Modifica e invia: {call}",
+  "http.editSend": "Modifica la richiesta e inviala",
+  "http.method": "Metodo",
+  "http.userType": "Tipologia di utenza",
+  "http.noUser": "Nessuna autenticazione",
+  "http.query": "Parametri della query (nome=valore, uno per riga)",
+  "http.headersLabel": "Intestazioni (Nome: valore, una per riga)",
+  "http.body": "Corpo",
+  "http.bodyNone": "Nessuno",
+  "http.bodyText": "Testo",
+  "http.bodyFixed": "Il corpo (file o multipart) resta quello della richiesta: si cambia nel modulo HTTP.",
+  "http.sectionGone": "La sezione HTTP di questa chiamata non esiste più"
 }

@@ -1969,9 +1969,84 @@ export default {
     function httpActions(call, r) {
       httpPane.actions([
         { icon: 'rotate-cw', title: t('http.resend'), disabled: !r, action: () => sendHttp(call) },
+        { icon: 'pencil', title: t('http.editSend'), disabled: !r, action: () => editHttpCall(call) },
         ...(r && !r.error ? [{ icon: 'file-code', title: t('http.openCode'), action: () => openRoute({ method: call.request.method, url: r.url }) }] : []),
         ...(call.request.id ? [{ icon: 'send', title: t('http.openRequest'), action: () => ctx.open('http-client', { section: call.section, request: call.request.id }) }] : []),
       ]);
+    }
+    // Modifica della chiamata prima di rinviarla: metodo, URL, utenza, query, intestazioni e corpo in
+    // una finestra; righe "nome: valore" e "nome=valore". La chiamata modificata diventa l'ultima.
+    // Corpi "file" e "multipart" restano come sono (si cambiano nel modulo HTTP)
+    const HTTP_EDIT_METHODS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS'];
+    async function editHttpCall(call) {
+      if (!call?.request) return;
+      let section = null;
+      try { section = (await httpSections(true)).find(s => s.id === call.section) || null; } catch { /* senza utenze */ }
+      if (!section) { toast(t('http.sectionGone'), 'error'); return; }
+      const r = call.request;
+      const on = list => (list || []).filter(p => p.enabled !== false);
+      const off = list => (list || []).filter(p => p.enabled === false);
+      const lines = (list, sep) => on(list).map(p => `${p.name}${sep}${p.value}`).join('\n');
+      const parse = (text, sep) => text.split('\n').map(l => l.trim()).filter(Boolean).map(l => {
+        const i = l.indexOf(sep);
+        return i < 0 ? { name: l, value: '' } : { name: l.slice(0, i).trim(), value: l.slice(i + 1).trim() };
+      }).filter(p => p.name);
+      const editableBody = ['none', 'json', 'text'].includes(r.bodyType || 'none');
+      const opt = (v, label, sel) => `<option value="${esc(v)}" ${v === sel ? 'selected' : ''}>${esc(label)}</option>`;
+      const edited = await new Promise(done => {
+        let result = null;
+        const onSubmit = e => {
+          if (e.target.id !== 'ed-http-edit') return;
+          e.preventDefault();
+          const f = e.target.elements;
+          const url = f.url.value.trim();
+          if (!url) { f.url.focus(); return; }
+          result = {
+            ...r,
+            method: f.method.value, url,
+            query: [...parse(f.query.value, '='), ...off(r.query)],
+            headers: [...parse(f.headers.value, ':'), ...off(r.headers)],
+            ...(editableBody ? { bodyType: f.bodyType.value, body: f.bodyType.value === 'none' ? '' : f.body.value } : {}),
+          };
+          if (f.userType.value) result.userType = f.userType.value; else delete result.userType;
+          ctx.ui.closeModal();
+        };
+        const onModal = e => {
+          if (e.detail?.open || e.detail?.ext !== 'editor') return;
+          document.removeEventListener('submit', onSubmit, true);
+          document.removeEventListener('ui:modal', onModal);
+          done(result);
+        };
+        document.addEventListener('submit', onSubmit, true);
+        document.addEventListener('ui:modal', onModal);
+        ctx.ui.openModal(t('http.editTitle', { call: callTitle(call) }),
+          `<form id="ed-http-edit" class="ed-http-edit">
+            <div class="ed-http-edit-line">
+              <select class="form-input" name="method" aria-label="${esc(t('http.method'))}">${HTTP_EDIT_METHODS.map(m => opt(m, m, r.method)).join('')}</select>
+              <input class="form-input" name="url" value="${esc(r.url || '')}" spellcheck="false" autocomplete="off" aria-label="URL">
+            </div>
+            <div class="form-row"><label>${esc(t('http.userType'))}</label>
+              <select class="form-input" name="userType">${opt('', t('http.noUser'), r.userType || '')}${(section.userTypes || []).map(u => opt(u.id, u.label, r.userType || '')).join('')}</select></div>
+            <div class="form-row"><label>${esc(t('http.query'))}</label>
+              <textarea class="form-input ed-http-edit-text" name="query" rows="2" spellcheck="false" placeholder="page=1">${esc(lines(r.query, '='))}</textarea></div>
+            <div class="form-row"><label>${esc(t('http.headersLabel'))}</label>
+              <textarea class="form-input ed-http-edit-text" name="headers" rows="3" spellcheck="false" placeholder="Accept: application/json">${esc(lines(r.headers, ': '))}</textarea></div>
+            ${editableBody ? `<div class="form-row"><label>${esc(t('http.body'))}</label>
+              <select class="form-input" name="bodyType">${opt('none', t('http.bodyNone'), r.bodyType || 'none')}${opt('json', 'JSON', r.bodyType)}${opt('text', t('http.bodyText'), r.bodyType)}</select>
+              <textarea class="form-input ed-http-edit-text" name="body" rows="8" spellcheck="false">${esc(r.body || '')}</textarea></div>`
+            : `<p class="ed-dialog-text">${esc(t('http.bodyFixed'))}</p>`}
+          </form>`,
+          `<button class="btn btn-ghost" onclick="UI.closeModal()">${esc(ctx.ui.t('core.action.cancel'))}</button>
+           <button class="btn btn-primary" type="submit" form="ed-http-edit">${icon('send')} ${esc(t('http.send'))}</button>`);
+        setTimeout(() => {
+          const form = document.getElementById('ed-http-edit');
+          form?.closest('.modal')?.classList.add('modal-wide');
+          const body = form?.elements.body, type = form?.elements.bodyType;
+          if (type && body) { const sync = () => { body.disabled = type.value === 'none'; }; type.addEventListener('change', sync); sync(); }
+          form?.elements.url.focus();
+        }, 0);
+      });
+      if (edited) await sendHttp({ ...call, request: edited });
     }
     const sizeText = n => (n >= 1048576 ? `${fmt.number(n / 1048576, { maximumFractionDigits: 1 })} MB` : n >= 1024 ? `${fmt.number(n / 1024, { maximumFractionDigits: 1 })} KB` : `${fmt.number(n)} B`);
     function renderHttpResponse(r) {
@@ -2903,7 +2978,7 @@ export default {
         <span>${esc(lang || t('editor.plain'))}</span>`,
         actions: `${canDiff(tab.path) ? `<button class="btn btn-ghost btn-sm" data-ed="diff" title="${esc(t('diff.title'))}">${icon('git-compare')} ${esc(t('diff.button'))}</button>` : ''}
         ${tab.formatter && tab.writable ? `<button class="btn btn-ghost btn-sm" data-ed="format" title="${esc(t('format.title'))}">${icon('wand-sparkles')} ${esc(t('format.button'))}</button>` : ''}
-        ${httpOn() && lastHttp?.request ? `<button class="btn btn-ghost btn-sm ${httpSending ? 'ed-out-on' : ''}" data-ed="http-last" title="${esc(t('http.rerun', { call: callTitle(lastHttp) }))}" aria-label="${esc(t('http.rerun', { call: callTitle(lastHttp) }))}">${icon('send')}</button>` : ''}
+        ${httpOn() && lastHttp?.request ? `<button class="btn btn-ghost btn-sm ${httpSending ? 'ed-out-on' : ''}" data-ed="http-last" title="${esc(t('http.rerun', { call: callTitle(lastHttp) }))}" aria-label="${esc(t('http.rerun', { call: callTitle(lastHttp) }))}">${icon('send')}</button><button class="btn btn-ghost btn-sm" data-ed="http-edit" title="${esc(t('http.editSend'))}" aria-label="${esc(t('http.editSend'))}">${icon('pencil')}</button>` : ''}
         ${ctx.hasExtension('npm') ? `<button class="btn btn-ghost btn-sm ${attached ? 'ed-out-on' : ''}" data-ed="output" title="${esc(t('output.button'))}" aria-label="${esc(t('output.button'))}">${icon('square-terminal')}</button>` : ''}
         <button class="btn btn-ghost btn-sm" data-ed="keys" title="${esc(t('keys.title'))}" aria-label="${esc(t('keys.title'))}">${icon('keyboard')}</button>
         <button class="btn btn-ghost btn-sm" data-ed="reload" title="${esc(t('editor.reloadFromDisk'))}" aria-label="${esc(t('editor.reloadFromDisk'))}">${icon('rotate-ccw')}</button>
@@ -2922,6 +2997,7 @@ export default {
       else if (a === 'keys') showKeys();
       else if (a === 'sqldb') { const r = e.target.closest('[data-ed]').getBoundingClientRect(); sqlDbMenu(r.left, r.top); }
       else if (a === 'http-last') { if (lastHttp?.request) sendHttp(lastHttp); }
+      else if (a === 'http-edit') { if (lastHttp?.request) editHttpCall(lastHttp); }
       else if (a === 'output') { const r = e.target.closest('[data-ed]').getBoundingClientRect(); outputMenu(r.left, r.top); }
       else if (a === 'lsp') restartServers(tab);
       else if (a === 'lint' && editor) {

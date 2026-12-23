@@ -4,6 +4,9 @@ All notable changes to the `editor` extension. The format follows [Keep a Change
 
 ## [Unreleased]
 
+### Added
+- **Edit and send** the last HTTP call (✎ in the status bar and in the response panel): a dialog with method, URL, user type of the section, query parameters, headers and body (none, JSON, text), sent through the HTTP section like the others; the edited request becomes the last call. File and multipart bodies stay as they are.
+
 ## [2.10.1] - 2026-12-23
 
 ### Fixed

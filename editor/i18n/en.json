@@ -302,5 +302,17 @@
   "http.sending": "Sending…",
   "http.truncated": "truncated",
   "http.urlTitle": "URL for {route}",
-  "http.userUnknown": "User type “{user}” not found in section {section}"
+  "http.userUnknown": "User type “{user}” not found in section {section}",
+  "http.editTitle": "Edit and send: {call}",
+  "http.editSend": "Edit the request and send it",
+  "http.method": "Method",
+  "http.userType": "User type",
+  "http.noUser": "No authentication",
+  "http.query": "Query parameters (name=value, one per line)",
+  "http.headersLabel": "Headers (Name: value, one per line)",
+  "http.body": "Body",
+  "http.bodyNone": "None",
+  "http.bodyText": "Text",
+  "http.bodyFixed": "The body (file or multipart) stays the one of the request: change it in the HTTP section.",
+  "http.sectionGone": "The HTTP section of this call no longer exists"
 }
