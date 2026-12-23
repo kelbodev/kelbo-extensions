@@ -4,6 +4,9 @@ All notable changes to the `editor` extension. The format follows [Keep a Change
 
 ## [Unreleased]
 
+### Fixed
+- The headers of the bottom panel (npm output, HTTP response) showed through the dialogs of the editor, e.g. the keyboard shortcuts: they were `<header>` elements, which Kelbo keeps sticky above the rest of the section.
+
 ## [2.10.0] - 2026-12-23
 
 ### Added
