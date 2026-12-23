@@ -117,6 +117,31 @@ const phpWithSql = () => {
   });
   return new LanguageSupport(phpLanguage.configure({ wrap, top: 'Template' }), [htmlSupport.support]);
 };
+// File .http / .rest (formato di REST Client): ### tra le richieste, commenti, @variabili, riga
+// METODO URL, intestazioni, corpo; {{variabili}} ovunque
+const httpMode = {
+  name: 'http',
+  startState: () => ({ s: 'start' }),
+  blankLine: st => { if (st.s === 'headers' || st.s === 'url') st.s = 'body'; },
+  token(stream, st) {
+    if (stream.sol()) {
+      if (stream.match(/^\s*###/)) { stream.skipToEnd(); st.s = 'start'; return 'meta'; }
+      if (st.s !== 'body' && stream.match(/^\s*(#|\/\/)/)) { stream.skipToEnd(); return 'comment'; }
+      if (st.s === 'url' && !/^\s*[?&]/.test(stream.string)) st.s = 'headers';
+      if (st.s === 'start') {
+        if (stream.match(/^@[\w.-]+/)) return 'def';
+        if (stream.match(/^(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)(?=\s)/i)) { st.s = 'url'; return 'keyword'; }
+        if (/^\s*(https?:\/\/|\{\{)/i.test(stream.string)) st.s = 'url';
+      }
+      if (st.s === 'headers' && stream.match(/^[^:\s]+(?=\s*:)/)) return 'attribute';
+    }
+    if (stream.match(/^\{\{[^}]*\}\}/)) return 'variable-2';
+    if (st.s === 'url' && stream.match(/^\s*HTTP\/[\d.]+/)) return 'meta';
+    stream.next();
+    while (!stream.eol() && !stream.match(/^\{\{/, false) && !(st.s === 'url' && stream.match(/^\s+HTTP\//, false))) stream.next();
+    return st.s === 'url' ? 'string' : null;
+  },
+};
 // nome del linguaggio (quello che l'editor ricava dal nome del file) → supporto di CodeMirror
 export const languages = {
   javascript: () => scriptLanguage({ jsx: true }),
@@ -156,4 +181,5 @@ export const languages = {
   powershell: legacy(powerShell),
   nginx: legacy(nginx),
   cmake: legacy(cmake),
+  http: () => StreamLanguage.define(httpMode),
 };

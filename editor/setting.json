@@ -116,6 +116,11 @@
       },
       {
         "method": "GET",
+        "path": "/projects/:id/routes",
+        "handler": "phpRoutes"
+      },
+      {
+        "method": "GET",
         "path": "/vendor/codemirror.js",
         "handler": "codemirror"
       }
@@ -126,5 +131,15 @@
     "sidebar": "sidebar.html",
     "js": "view.js",
     "css": "style.css"
+  },
+  "addon": {
+    "host": "http-client",
+    "version": ">=1.6",
+    "js": "addon.js",
+    "points": [
+      "response-actions",
+      "request-sent"
+    ],
+    "optional": true
   }
 }

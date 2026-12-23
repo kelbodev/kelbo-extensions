@@ -191,10 +191,16 @@
       "version": "2.9.0",
       "kelbo": "^2.31",
       "kinds": [
-        "component"
+        "component",
+        "addon"
       ],
       "repo": "https://github.com/kelbodev/kelbo-extensions.git",
-      "path": "editor"
+      "path": "editor",
+      "addon": {
+        "host": "http-client",
+        "version": ">=1.6",
+        "optional": true
+      }
     },
     {
       "code": "kubectl",

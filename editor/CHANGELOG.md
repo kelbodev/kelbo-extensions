@@ -4,6 +4,16 @@ All notable changes to the `editor` extension. The format follows [Keep a Change
 
 ## [Unreleased]
 
+### Added
+- **HTTP routes in the margin**: a ▶ on the lines that define a route (Express, found by the HTTP section for the sections linked to the project; CodeIgniter 4 `app/Config/Routes.php` with groups, `match` and `resource`; CodeIgniter 3 `config/routes.php` and the public methods of the controllers) and on the controller methods that handle it. The menu sends the request (route parameters without a section variable are asked first), opens it in the HTTP section (an existing request for that route, or a new one), or goes to the controller or to the route definition. Requests go through the project's HTTP section, with its variables, active environment and logins; a project without one is offered a new section.
+- **Response under the editor**, in a bottom panel shared with the output of the npm scripts: with both open they sit side by side. Status, time, size, headers and the body (JSON as a tree); *Send again*, *Open in the code* and, for saved requests, *Open the request in the HTTP section*. The panel height is dragged from its top edge and kept in the browser.
+- **`.http` / `.rest` files** (REST Client format): colours, a ▶ for every request and Ctrl/⌘+Alt+R for the one under the cursor; `@name = value` file variables, `###` separators, `# @name` label, `# @user` to send it as a user type of the section, headers and body (JSON recognised). The other `{{variables}}` are filled in by the HTTP section.
+- **Last HTTP call** sent again from the status bar: the one made from the editor or from the HTTP section (Kelbo 2.58 / HTTP 1.6 or later, add-on point `request-sent`).
+- **Open in the code** on the responses of the HTTP section (add-on `response-actions`): the file and line of the route that handles the request, also with the app in a subfolder or behind `index.php`.
+
+### Changed
+- The npm script output opens in the editor's own bottom panel instead of the Kelbo output drawer.
+
 ## [2.9.0] - 2026-12-23
 
 ### Added

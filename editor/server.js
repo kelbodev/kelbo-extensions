@@ -4,6 +4,7 @@
 // l'apertura non viene sovrascritto senza conferma. .git non si tocca.
 const fs = require('fs');
 const path = require('path');
+const { discoverPhpRoutes } = require('./routes');
 const os = require('os');
 const { execFile, spawn } = require('child_process');
 const { Worker } = require('worker_threads');
@@ -231,6 +232,14 @@ module.exports = function createEditor(ctx) {
 
   // GET ?path=: il file com'è nell'ultimo commit, per le righe cambiate nel margine.
   // { tracked: false } se git non c'è, il file non è nel commit o è troppo grande o binario
+  // rotte HTTP dei progetti CodeIgniter (quelle Express le trova il modulo HTTP)
+  function phpRoutes(req, res) {
+    const p = project(req.params.id);
+    let root;
+    try { root = fs.realpathSync(p.path); } catch { throw ctx.error(404, 'project_missing', { path: p.path }); }
+    res.json(discoverPhpRoutes(root));
+  }
+
   async function headFile(req, res) {
     const p = project(req.params.id);
     const { root, rel } = resolve(p, req.query.path);
@@ -430,5 +439,5 @@ module.exports = function createEditor(ctx) {
   lsp = createLsp(ctx, { project, resolve, maxFile: MAX_FILE });
   const lspHandlers = Object.fromEntries(Object.entries(lsp.handlers).map(([k, fn]) => [k, locked(fn)]));
 
-  return { handlers: { tree: locked(tree), readFile: locked(readFile), writeFile: locked(writeFile), create: locked(create), rename: locked(rename), remove: locked(remove), gitStatus: locked(gitStatus), headFile: locked(headFile), files: locked(files), search: locked(search), locate: locked(locate), format: locked(format), lint: locked(lint), codemirror, ...lspHandlers }, shutdown: () => lsp.shutdown() };
+  return { handlers: { tree: locked(tree), readFile: locked(readFile), writeFile: locked(writeFile), create: locked(create), rename: locked(rename), remove: locked(remove), gitStatus: locked(gitStatus), headFile: locked(headFile), phpRoutes: locked(phpRoutes), files: locked(files), search: locked(search), locate: locked(locate), format: locked(format), lint: locked(lint), codemirror, ...lspHandlers }, shutdown: () => lsp.shutdown() };
 };

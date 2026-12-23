@@ -21,6 +21,7 @@ const BY_EXT = {
   py: 'python', rb: 'ruby', go: 'go', rs: 'rust', java: 'java', kt: 'kotlin', kts: 'kotlin',
   c: 'c', h: 'c', cpp: 'cpp', cc: 'cpp', hpp: 'cpp', cs: 'csharp', swift: 'swift', m: 'objectivec',
   ini: 'ini', conf: 'ini', cfg: 'ini', properties: 'ini', editorconfig: 'ini', toml: 'toml',
+  http: 'http', rest: 'http',
   diff: 'diff', patch: 'diff', lua: 'lua', pl: 'perl', r: 'r', cmake: 'cmake',
 };
 const BY_NAME = {
@@ -33,7 +34,7 @@ export const LANG_NAMES = {
   css: 'CSS', scss: 'SCSS', sass: 'Sass', less: 'Less', php: 'PHP', markdown: 'Markdown', yaml: 'YAML',
   sql: 'SQL', bash: 'Shell', powershell: 'PowerShell', python: 'Python', ruby: 'Ruby', go: 'Go', rust: 'Rust',
   java: 'Java', kotlin: 'Kotlin', c: 'C', cpp: 'C++', csharp: 'C#', swift: 'Swift', objectivec: 'Objective-C',
-  ini: 'INI', toml: 'TOML', diff: 'Diff', lua: 'Lua', perl: 'Perl', r: 'R', cmake: 'CMake', dockerfile: 'Dockerfile', nginx: 'Nginx',
+  ini: 'INI', toml: 'TOML', diff: 'Diff', lua: 'Lua', perl: 'Perl', r: 'R', cmake: 'CMake', dockerfile: 'Dockerfile', nginx: 'Nginx', http: 'HTTP',
 };
 
 export function languageOf(file) {
@@ -1523,12 +1524,12 @@ export default {
     function detach() {
       attached?.close?.();
       attached = null;
-      ctx.ui.output.actions([]);
+      outPane.actions([]);
       queueStatus();
     }
     function attach(p) {
       detach();
-      const out = ctx.ui.output;
+      const out = outPane;
       const project = projects.find(x => x.id === p.projectId);
       out.open(`npm run ${p.script}${project ? ` · ${project.label}` : ''}`, { project: p.projectId });
       out.clear();
@@ -1558,6 +1559,440 @@ export default {
         }
       }, () => {}, { reconnect: true });
       queueStatus();
+    }
+
+    // ---------- Pannello in basso: output di uno script (npm) e risposta HTTP, affiancati ----------
+    // Stessa API del cassetto dell'output del core (open, append, actions, clear, close), ma dentro
+    // l'editor e con due riquadri. Altezza trascinando il bordo in alto, ricordata nel browser.
+    const DOCK_STORE = 'kelbo.editor.dockHeight';
+    const dockEl = $(ctx.root, 'dock');
+    {
+      const h = Number((() => { try { return localStorage.getItem(DOCK_STORE); } catch { return null; } })());
+      if (h >= 100) dockEl.style.setProperty('--dock-h', `${h}px`);
+    }
+    function syncDock() { dockEl.hidden = [...dockEl.querySelectorAll('.ed-pane')].every(p => p.hidden); }
+    function makePane(name, { onClose } = {}) {
+      const el = dockEl.querySelector(`[data-pane="${name}"]`);
+      const body = el.querySelector('[data-role="pane-body"]');
+      const info = { from: 'editor' };
+      let ansi = { out: ctx.ui.ansiState(), err: ctx.ui.ansiState() };
+      const pane = {
+        el, body, info,
+        get open() { return !el.hidden; },
+        open(title, opts = {}) {
+          el.querySelector('[data-role="pane-title"]').textContent = title;
+          if (opts.project) info.project = opts.project; else delete info.project;
+          body.innerHTML = '';
+          ansi = { out: ctx.ui.ansiState(), err: ctx.ui.ansiState() };
+          pane.actions([]);
+          el.hidden = false;
+          syncDock();
+        },
+        title(text) { el.querySelector('[data-role="pane-title"]').textContent = text; },
+        actions(list = []) {
+          el.querySelector('[data-role="pane-actions"]').replaceChildren(...list.map(a => {
+            const b = document.createElement('button');
+            b.type = 'button';
+            b.className = `btn btn-sm ${a.cls || 'btn-ghost'}`;
+            b.innerHTML = `${a.icon ? ctx.ui.icon(a.icon) : ''}${a.icon && a.label ? ' ' : ''}${a.label ? esc(a.label) : ''}`;
+            if (a.title) { b.title = a.title; b.setAttribute('aria-label', a.title); }
+            b.disabled = !!a.disabled;
+            b.addEventListener('click', () => { try { a.action?.(); } catch (e) { console.error(e); } });
+            return b;
+          }));
+        },
+        append(text, cls = 'out') {
+          const span = document.createElement('span');
+          if (cls === 'sys') { span.className = 'ansi-sys'; span.textContent = text; }
+          else {
+            span.innerHTML = ctx.ui.ansiToHtml(String(text), cls === 'err' ? ansi.err : ansi.out);
+            if (cls === 'err') span.classList.add('ansi-stderr');
+            ctx.ui.values?.link?.(span, info);
+          }
+          const stick = body.scrollTop + body.clientHeight >= body.scrollHeight - 30;
+          body.appendChild(span);
+          if (stick) body.scrollTop = body.scrollHeight;
+        },
+        html(markup) { body.innerHTML = markup; ctx.ui.values?.link?.(body, info); },
+        clear() { body.innerHTML = ''; ansi = { out: ctx.ui.ansiState(), err: ctx.ui.ansiState() }; },
+        close() { el.hidden = true; syncDock(); onClose?.(); },
+      };
+      el.querySelector('[data-pane-act="close"]').addEventListener('click', () => pane.close());
+      el.querySelector('[data-pane-act="clear"]')?.addEventListener('click', () => pane.clear());
+      return pane;
+    }
+    const outPane = makePane('out', { onClose: () => { if (attached) detach(); } });
+    const httpPane = makePane('http');
+    ctx.ui.json?.bind?.(httpPane.body);
+    // bordo in alto: trascinandolo cambia l'altezza (tra 100 px e quasi tutto il pannello)
+    $(ctx.root, 'dock-grip').addEventListener('pointerdown', e => {
+      e.preventDefault();
+      const startY = e.clientY, startH = dockEl.offsetHeight;
+      const max = Math.max(140, ctx.root.querySelector('.ed').offsetHeight - 160);
+      const move = ev => dockEl.style.setProperty('--dock-h', `${Math.min(max, Math.max(100, startH + startY - ev.clientY))}px`);
+      const up = () => {
+        window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up);
+        try { localStorage.setItem(DOCK_STORE, String(dockEl.offsetHeight)); } catch { /* solo per questa pagina */ }
+      };
+      window.addEventListener('pointermove', move); window.addEventListener('pointerup', up);
+    });
+
+    // ---------- HTTP (estensione http-client): ▶ sulle rotte, file .http, ultima chiamata ----------
+    // Le rotte del progetto: quelle Express le trova il modulo HTTP (per ogni sezione collegata al
+    // progetto), quelle di CodeIgniter il backend dell'editor (routes.js). Le richieste partono con
+    // /send del modulo HTTP, quindi con le variabili, l'ambiente attivo e i login della sezione.
+    const HTTP_LAST_STORE = 'kelbo.editor.httpLast';
+    const HTTP_LAST_MAX = 100000; // corpo più lungo: la chiamata non si ricorda
+    const httpOn = () => ctx.hasExtension('http-client');
+    const httpApi = () => ctx.apiFor('http-client');
+    const enc = encodeURIComponent;
+    let httpCache = { at: 0, list: null };
+    async function httpSections(force = false) {
+      if (!force && httpCache.list && Date.now() - httpCache.at < 15000) return httpCache.list;
+      const list = await httpApi().get('/sections');
+      httpCache = { at: Date.now(), list: Array.isArray(list) ? list : [] };
+      return httpCache.list;
+    }
+    // sezione HTTP del progetto; se non c'è si propone di crearla (null se annullato)
+    async function projectSection({ create = true } = {}) {
+      let s = (await httpSections()).find(x => x.projectId === projectId) || null;
+      if (s || !create) return s;
+      const project = projects.find(p => p.id === projectId);
+      const ok = await askChoice(t('http.noSectionTitle'), t('http.noSection', { project: project?.label || projectId }), [{ id: 'create', label: t('http.createSection'), cls: 'btn-primary', icon: 'plus' }]);
+      if (ok !== 'create') return null;
+      let baseUrl = '';
+      try { baseUrl = (await httpApi().get(`/base-url?project=${enc(projectId)}`))?.baseUrl || ''; } catch { /* si compila dopo */ }
+      s = await httpApi().post('/sections', { label: project?.label || projectId, projectId, baseUrl });
+      httpCache.list = null;
+      return s;
+    }
+
+    // ---- rotte ----
+    let routeInfo = { project: null, at: 0, list: [], byFile: new Map() }, routeLoading = null;
+    const routeKey = r => `${r.method} ${r.path} ${r.file}:${r.line}`;
+    async function loadRoutes(force = false) {
+      if (!httpOn() || !projectId) return [];
+      const project = projectId;
+      if (!force && routeInfo.project === project && Date.now() - routeInfo.at < 30000) return routeInfo.list;
+      if (!force && routeLoading?.project === project) return routeLoading.promise;
+      const promise = (async () => {
+        const all = [];
+        try { for (const r of (await ctx.api.get(`/projects/${enc(project)}/routes`)).routes || []) all.push(r); } catch { /* niente CodeIgniter */ }
+        try {
+          for (const s of (await httpSections(force)).filter(x => x.projectId === project)) {
+            const d = await httpApi().get(`/sections/${enc(s.id)}/routes`);
+            for (const r of d.routes || []) if (r.complete !== false) all.push({ ...r, source: 'express', section: s.id });
+          }
+        } catch { /* modulo HTTP senza rotte */ }
+        const seen = new Set(), list = [], byFile = new Map();
+        const put = (file, line, r) => {
+          if (!file || !line) return;
+          if (!byFile.has(file)) byFile.set(file, []);
+          byFile.get(file).push({ line, route: r });
+        };
+        for (const r of all) {
+          if (seen.has(routeKey(r))) continue;
+          seen.add(routeKey(r));
+          list.push(r);
+          put(r.file, r.line, r);
+          if (r.handler?.file && (r.handler.file !== r.file || r.handler.line !== r.line)) put(r.handler.file, r.handler.line, r);
+        }
+        if (projectId === project) routeInfo = { project, at: Date.now(), list, byFile };
+        routeLoading = null;
+        return list;
+      })();
+      routeLoading = { project, promise };
+      return promise;
+    }
+    // percorso di una rotta → espressione regolare (parametri Express e segnaposto di CodeIgniter)
+    const CI_PLACEHOLDERS = { num: '-?\\d+', segment: '[^/]+', any: '.*', alpha: '[A-Za-z]+', alphanum: '[A-Za-z0-9]+', hash: '[^/]+', uuid: '[0-9a-fA-F-]{36}' };
+    function routeRegex(p) {
+      let out = '';
+      for (let i = 0; i < p.length;) {
+        const rest = p.slice(i);
+        let m;
+        if ((m = /^\(:(\w+)\)/.exec(rest))) { out += `(?:${CI_PLACEHOLDERS[m[1]] || '[^/]+'})`; i += m[0].length; }
+        else if ((m = /^:(\w+)(\([^)]*\))?\??/.exec(rest))) { out += '[^/]+'; i += m[0].length; }
+        else if (rest[0] === '*') { out += '.*'; i++; }
+        else if ((m = /^\([^)]*\)/.exec(rest))) { out += m[0]; i += m[0].length; } // regex delle rotte di CodeIgniter 3
+        else { out += rest[0].replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); i++; }
+      }
+      try { return new RegExp(`^${out.replace(/\/$/, '') || ''}/?$`, 'i'); } catch { return null; }
+    }
+    const routeParams = p => (p.match(/\(:\w+\)|:\w+|\*/g) || []).length;
+    // rotta che gestisce un URL (anche con l'app in una sottocartella o dietro index.php)
+    function matchRoute(list, method, url) {
+      let pathname;
+      try { pathname = new URL(url, 'http://x').pathname; } catch { return null; }
+      const segs = pathname.replace(/\/index\.php(?=\/|$)/, '').split('/').filter(Boolean).map(s => { try { return decodeURIComponent(s); } catch { return s; } });
+      const m = String(method || 'GET').toUpperCase();
+      for (let skip = 0; skip <= segs.length; skip++) {
+        const p = `/${segs.slice(skip).join('/')}`;
+        const hits = list.filter(r => (r.method === m || r.method === 'ALL') && routeRegex(r.path)?.test(p));
+        if (hits.length) return hits.sort((a, b) => (a.method === 'ALL') - (b.method === 'ALL') || routeParams(a.path) - routeParams(b.path))[0];
+      }
+      return null;
+    }
+    // aperta dal modulo HTTP (Apri nel codice): file e riga di chi gestisce la richiesta
+    async function openRoute({ method, url, project }) {
+      if (!projects.length) await loadProjects();
+      if (project && project !== projectId && projects.some(p => p.id === project)) await selectProject(project);
+      if (project && project !== projectId) return;
+      const r = matchRoute(await loadRoutes(true), method, url);
+      if (!r) { toast(t('http.noRoute', { route: `${String(method || 'GET').toUpperCase()} ${url}` }), 'info'); return; }
+      const at = r.handler?.file && r.handler.line ? r.handler : r;
+      openFile(at.file, { line: at.line, column: 1 });
+    }
+
+    // ---- marcatori ▶ nel margine (rotte e richieste dei file .http) ----
+    let setRunMarks = null, runField = null, RunMarker = null;
+    function runExtensions() {
+      setRunMarks = CM.StateEffect.define();
+      runField = CM.StateField.define({
+        create: () => CM.RangeSet.empty,
+        update(v, tr) {
+          for (const e of tr.effects) if (e.is(setRunMarks)) return e.value;
+          return tr.docChanged ? v.map(tr.changes) : v;
+        },
+      });
+      RunMarker = class extends CM.GutterMarker {
+        constructor(data, title) { super(); this.data = data; this.title = title; }
+        eq(o) { return o.title === this.title; }
+        toDOM() { const s = document.createElement('span'); s.className = 'ed-route-run'; s.title = this.title; s.dataset.run = '1'; s.innerHTML = icon('play'); return s; }
+      };
+      return [runField, CM.gutter({
+        class: 'ed-runs',
+        markers: v => v.state.field(runField),
+        domEventHandlers: {
+          mousedown(view, block, e) {
+            if (!e.target.closest?.('[data-run]')) return false;
+            e.preventDefault();
+            let marker = null;
+            view.state.field(runField).between(block.from, block.from, (from, to, value) => { marker = value; });
+            const { clientX: x, clientY: y } = e;
+            // dopo il mousedown, che altrimenti chiuderebbe subito il menu
+            if (marker) setTimeout(() => runMarker(marker.data, x, y, view.state.doc.lineAt(block.from).number), 0);
+            return true;
+          },
+        },
+      })];
+    }
+    let runTimer = null;
+    function scheduleRunMarks(delay = 300) { clearTimeout(runTimer); runTimer = setTimeout(applyRunMarks, delay); }
+    function applyRunMarks() {
+      clearTimeout(runTimer);
+      if (!editor || !runField) return;
+      const { view, tab } = editor;
+      const doc = view.state.doc;
+      const marks = [];
+      if (tab.lang === 'http') {
+        if (httpOn()) for (const r of parseHttpFile(doc.toString())) marks.push([r.line, { kind: 'http' }, `${r.method} ${r.url}`]);
+      } else {
+        if (tab.wasDirty) return; // le righe delle rotte sono quelle del file salvato: restano quelle spostate
+        const byLine = new Map();
+        for (const { line, route } of routeInfo.project === projectId ? routeInfo.byFile.get(tab.path) || [] : []) {
+          if (line > doc.lines) continue;
+          if (!byLine.has(line)) byLine.set(line, []);
+          byLine.get(line).push(route);
+        }
+        for (const [line, routes] of byLine) marks.push([line, { kind: 'route', routes }, routes.map(r => `${r.method === 'ALL' ? 'GET' : r.method} ${r.path}`).join('\n')]);
+      }
+      marks.sort((a, b) => a[0] - b[0]);
+      const b = new CM.RangeSetBuilder();
+      for (const [line, data, title] of marks) { const from = doc.line(line).from; b.add(from, from, new RunMarker(data, `${title}\n${t('http.runHint')}`)); }
+      view.dispatch({ effects: setRunMarks.of(b.finish()) });
+    }
+    async function refreshRoutes(force = false) {
+      if (!httpOn() || !projectId) return;
+      await loadRoutes(force);
+      applyRunMarks();
+    }
+    function runMarker(data, x, y, line) {
+      if (data.kind === 'http') { sendHttpAt(line); return; }
+      const items = [];
+      for (const r of data.routes) items.push({ icon: 'play', label: t('http.sendRoute', { route: `${r.method === 'ALL' ? 'GET' : r.method} ${r.path}` }), action: () => sendRoute(r) });
+      items.push('separator');
+      for (const r of data.routes.slice(0, 3)) items.push({ icon: 'send', label: t('http.openInHttp', { route: `${r.method === 'ALL' ? 'GET' : r.method} ${r.path}` }), action: () => openRouteInHttp(r) });
+      const r0 = data.routes[0];
+      const here = editor?.tab.path;
+      if (r0.handler?.file && r0.handler.line && (r0.handler.file !== here || r0.handler.line !== line)) items.push({ icon: 'file-code', label: t('http.goHandler', { name: r0.handler.name || r0.handler.file }), action: () => openFile(r0.handler.file, { line: r0.handler.line, column: 1 }) });
+      if (r0.file !== here || r0.line !== line) items.push({ icon: 'route', label: t('http.goRoute'), action: () => openFile(r0.file, { line: r0.line, column: 1 }) });
+      ctx.ui.contextMenu(x, y, items);
+    }
+    // percorso della rotta come URL del modulo HTTP: {{baseUrl}} e i segnaposto come :nome
+    const routeUrl = p => `{{baseUrl}}${p.replace(/\(:(\w+)\)/g, ':$1').replace(/\*$/, '')}`;
+    async function sendRoute(r) {
+      let s;
+      try { s = await projectSection(); } catch (e) { toast(e.message, 'error'); return; }
+      if (!s) return;
+      const method = r.method === 'ALL' ? 'GET' : r.method;
+      let url = routeUrl(r.path);
+      const vars = new Set([...(s.variables || []).map(v => v.name), ...((s.environments || []).find(e => e.id === s.activeEnvironment)?.variables || []).map(v => v.name)]);
+      // parametri del percorso senza una variabile della sezione: si chiedono
+      if ([...url.matchAll(/:(\w+)/g)].some(m => !vars.has(m[1])) || /\([^)]*\)/.test(url)) {
+        url = await askName(t('http.urlTitle', { route: `${method} ${r.path}` }), url, t('http.send'), { selectAll: true });
+        if (!url) return;
+      }
+      await sendHttp({ section: s.id, request: { label: `${method} ${r.path}`, method, url, query: [], headers: [], bodyType: 'none', body: '' } });
+    }
+    async function openRouteInHttp(r) {
+      let s;
+      try { s = await projectSection(); } catch (e) { toast(e.message, 'error'); return; }
+      if (!s) return;
+      const method = r.method === 'ALL' ? 'GET' : r.method;
+      const re = routeRegex(r.path);
+      // una richiesta della sezione che va già su questa rotta, altrimenti una nuova
+      let req = (s.requests || []).find(q => q.method === method && re?.test(String(q.url || '').replace(/^\{\{baseUrl\}\}/, '').replace(/^[a-z]+:\/\/[^/]+/i, '').replace(/[?#].*$/, '').replace(/\{\{\w+\}\}/g, 'x')));
+      try {
+        if (!req) { req = await httpApi().post(`/sections/${enc(s.id)}/requests`, { label: `${method} ${r.path}`, method, url: routeUrl(r.path) }); httpCache.list = null; }
+        ctx.open('http-client', { section: s.id, request: req.id });
+      } catch (e) { toast(e.message, 'error'); }
+    }
+
+    // ---- file .http / .rest (formato di REST Client) ----
+    // @nome = valore (variabili del file), ### tra le richieste, # e // commenti, # @user Etichetta
+    // (tipologia di utenza della sezione), riga METODO URL [HTTP/1.1], intestazioni, riga vuota, corpo
+    const HTTP_METHODS = /^(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)\s+(\S.*?)(?:\s+HTTP\/[\d.]+)?\s*$/i;
+    function parseHttpFile(text) {
+      const lines = text.split('\n').map(l => l.replace(/\r$/, ''));
+      const vars = {}, out = [];
+      let cur = null, state = 'start', user = null, name = null;
+      const close = () => {
+        if (!cur) return;
+        while (cur.bodyLines.length && !cur.bodyLines[cur.bodyLines.length - 1].trim()) cur.bodyLines.pop();
+        cur.body = cur.bodyLines.join('\n');
+        delete cur.bodyLines;
+        out.push(cur);
+        cur = null;
+      };
+      lines.forEach((raw, i) => {
+        const line = raw.trim();
+        if (/^###/.test(line)) { close(); state = 'start'; user = null; name = null; return; }
+        if (state === 'start') {
+          if (!line) return;
+          let m;
+          if ((m = /^@([\w.-]+)\s*=\s*(.*)$/.exec(line))) { vars[m[1]] = m[2].trim(); return; }
+          if ((m = /^(?:#|\/\/)\s*@(user|name)\s+(.+)$/.exec(line))) { if (m[1] === 'user') user = m[2].trim(); else name = m[2].trim(); return; }
+          if (/^(#|\/\/)/.test(line)) return;
+          m = HTTP_METHODS.exec(line);
+          const url = m ? m[2] : /^(https?:\/\/|\{\{)/i.test(line) ? line.replace(/\s+HTTP\/[\d.]+$/, '') : null;
+          if (!url) return;
+          cur = { line: i + 1, method: m ? m[1].toUpperCase() : 'GET', url, headers: [], bodyLines: [], user, name, vars: { ...vars } };
+          state = 'headers';
+          return;
+        }
+        if (state === 'headers') {
+          if (!line) { state = 'body'; return; }
+          if (/^[?&]/.test(line)) { cur.url += line; return; }
+          if (/^(#|\/\/)/.test(line)) return;
+          const m = /^([^:\s]+)\s*:\s*(.*)$/.exec(line);
+          if (m) cur.headers.push({ name: m[1], value: m[2] });
+          return;
+        }
+        cur.bodyLines.push(raw);
+      });
+      close();
+      return out;
+    }
+    // variabili del file sostituite (anche quelle che ne usano altre); le altre {{…}} restano per la sezione
+    function fillFileVars(text, vars) {
+      let out = String(text);
+      for (let k = 0; k < 5; k++) {
+        const next = out.replace(/\{\{\s*([\w.-]+)\s*\}\}/g, (all, n) => (Object.hasOwn(vars, n) ? vars[n] : all));
+        if (next === out) break;
+        out = next;
+      }
+      return out;
+    }
+    async function sendHttpAt(line) {
+      if (!editor || editor.tab.lang !== 'http') return false;
+      const list = parseHttpFile(editor.view.state.doc.toString());
+      const r = [...list].reverse().find(x => x.line <= line) || list[0];
+      if (!r) { toast(t('http.noRequest'), 'info'); return true; }
+      if (!httpOn()) { toast(t('http.needsHttp'), 'info'); return true; }
+      let s;
+      try { s = await projectSection(); } catch (e) { toast(e.message, 'error'); return true; }
+      if (!s) return true;
+      const headers = r.headers.map(h => ({ name: fillFileVars(h.name, r.vars), value: fillFileVars(h.value, r.vars) }));
+      const body = fillFileVars(r.body, r.vars);
+      const type = headers.find(h => h.name.toLowerCase() === 'content-type')?.value || '';
+      const bodyType = !body.trim() ? 'none' : /json/i.test(type) || (!type && /^\s*[[{]/.test(body)) ? 'json' : 'text';
+      let userType = null;
+      if (r.user) {
+        const u = (s.userTypes || []).find(x => x.id === r.user || x.label.toLowerCase() === r.user.toLowerCase());
+        if (!u) { toast(t('http.userUnknown', { user: r.user, section: s.label }), 'error'); return true; }
+        userType = u.id;
+      }
+      await sendHttp({ section: s.id, request: { label: r.name || `${r.method} ${r.url}`, method: r.method, url: fillFileVars(r.url, r.vars), query: [], headers, bodyType, body, ...(userType ? { userType } : {}) } });
+      return true;
+    }
+
+    // ---- invio e risposta nel pannello in basso ----
+    let lastHttp = (() => { try { return JSON.parse(localStorage.getItem(HTTP_LAST_STORE) || 'null'); } catch { return null; } })();
+    let httpSending = false;
+    function rememberHttp(call) {
+      if (!call?.section || !call.request) return;
+      if (String(call.request.body || '').length > HTTP_LAST_MAX) { lastHttp = null; } else lastHttp = call;
+      try { if (lastHttp) localStorage.setItem(HTTP_LAST_STORE, JSON.stringify(lastHttp)); else localStorage.removeItem(HTTP_LAST_STORE); } catch { /* solo per questa pagina */ }
+      queueStatus();
+    }
+    // chiamate fatte dal modulo HTTP (add-on addon.js, punto request-sent)
+    ctx.bus.on('editor:http-last', call => { lastHttp = call; queueStatus(); });
+    const callTitle = call => {
+      const { method = 'GET', label, url } = call.request;
+      const text = label || url || '';
+      return `${text.toUpperCase().startsWith(`${method} `) ? text : `${method} ${text}`}${call.sectionLabel ? ` · ${call.sectionLabel}` : ''}`;
+    };
+    async function sendHttp(call) {
+      if (httpSending) return;
+      let sectionLabel = call.sectionLabel;
+      if (!sectionLabel) { try { sectionLabel = (await httpSections()).find(s => s.id === call.section)?.label; } catch { /* solo il titolo */ } }
+      call = { ...call, sectionLabel, from: call.from || 'editor', at: Date.now() };
+      rememberHttp(call);
+      httpPane.open(callTitle(call), { project: projectId });
+      httpPane.html(`<div class="ed-http-wait">${esc(t('http.sending'))}</div>`);
+      httpActions(call, null);
+      httpSending = true;
+      queueStatus();
+      let r;
+      try {
+        const send = () => httpApi().post('/send', { section: call.section, request: call.request });
+        // utenze con segreti: il modulo HTTP vuole la password principale
+        try { r = await send(); } catch (e) { if (!ctx.vault.isVaultError(e) || !await ctx.vault.ensure()) throw e; r = await send(); }
+      } catch (e) { r = { error: e.message }; }
+      httpSending = false;
+      queueStatus();
+      if (!httpPane.open) return;
+      renderHttpResponse(r);
+      httpActions(call, r);
+    }
+    function httpActions(call, r) {
+      httpPane.actions([
+        { icon: 'rotate-cw', title: t('http.resend'), disabled: !r, action: () => sendHttp(call) },
+        ...(r && !r.error ? [{ icon: 'file-code', title: t('http.openCode'), action: () => openRoute({ method: call.request.method, url: r.url }) }] : []),
+        ...(call.request.id ? [{ icon: 'send', title: t('http.openRequest'), action: () => ctx.open('http-client', { section: call.section, request: call.request.id }) }] : []),
+      ]);
+    }
+    const sizeText = n => (n >= 1048576 ? `${fmt.number(n / 1048576, { maximumFractionDigits: 1 })} MB` : n >= 1024 ? `${fmt.number(n / 1024, { maximumFractionDigits: 1 })} KB` : `${fmt.number(n)} B`);
+    function renderHttpResponse(r) {
+      if (r.error) { httpPane.html(`<div class="ed-http-error">${esc(r.error)}</div>`); return; }
+      const headers = Array.isArray(r.headers) ? r.headers : [];
+      const st = Number(r.status) || 0;
+      const cls = st >= 200 && st < 300 ? 'ed-http-ok' : st >= 300 && st < 400 ? 'ed-http-redirect' : 'ed-http-fail';
+      let body;
+      if (r.binary) body = `<div class="ed-http-wait">${esc(t('http.binary', { size: sizeText(r.size || 0) }))}</div>`;
+      else {
+        const text = r.body || '';
+        let node = null;
+        if (r.json && text.length <= 500000) { try { node = ctx.ui.json.parse(text.trim()); } catch { node = null; } }
+        body = node ? `<div class="jv-scope">${ctx.ui.json.tools()}<div class="ed-http-body">${ctx.ui.json.tree(node)}</div></div>`
+          : `<pre class="ed-http-body">${r.json ? ctx.ui.json.highlight(text) : esc(text)}</pre>`;
+      }
+      httpPane.html(`<div class="ed-http-meta"><span class="ed-http-status ${cls}">${esc(`${st} ${r.statusText || ''}`.trim())}</span>
+        <span>${esc(`${fmt.number(Math.round(r.ms || 0))} ms`)}</span><span>${esc(sizeText(r.size || 0))}</span>${r.truncated ? `<span>${esc(t('http.truncated'))}</span>` : ''}
+        <span class="ed-http-url" data-no-values>${esc(r.url || '')}</span></div>
+        <details class="ed-http-headers"><summary>${esc(t('http.headers', { n: headers.length }))}</summary><table>${headers.map(([k, v]) => `<tr><td>${esc(k)}</td><td>${esc(v)}</td></tr>`).join('')}</table></details>
+        ${body}`);
     }
 
     // Struttura del file in fondo alla barra laterale: classi, funzioni, metodi, proprietà… dal
@@ -1857,13 +2292,15 @@ export default {
         { key: 'F2', run: () => { renameSymbol(); return !!readyServers(editor?.tab, 'rename').length; } },
         { key: 'Mod-Shift-Space', run: view => { showSignature(view); return !!readyServers(editor?.tab, 'signatureHelp').length; } },
         { key: 'F8', run: CM.nextDiagnostic },
+        // file .http: invia la richiesta sotto il cursore (come REST Client)
+        { key: 'Mod-Alt-r', run: view => { if (editor?.tab.lang !== 'http') return false; sendHttpAt(view.state.doc.lineAt(view.state.selection.main.head).number); return true; } },
         CM.indentWithTab,
       ];
       return [
         // prima del keymap del completamento (anche lui a precedenza massima), che con un completamento
         // in attesa si prenderebbe Esc
         CM.Prec.highest(CM.keymap.of([{ key: 'Escape', run: view => closeSignature(view) }])),
-        CM.lineNumbers(), CM.highlightActiveLineGutter(), CM.foldGutter(), changesExtensions(), CM.lintGutter(),
+        CM.lineNumbers(), CM.highlightActiveLineGutter(), CM.foldGutter(), changesExtensions(), runExtensions(), CM.lintGutter(),
         CM.highlightSpecialChars(), CM.history(), CM.drawSelection(), CM.dropCursor(),
         CM.EditorState.allowMultipleSelections.of(true), CM.indentOnInput(), CM.bracketMatching(), CM.closeBrackets(),
         CM.autocompletion({ activateOnTyping: true, maxRenderedOptions: 80 }),
@@ -1956,6 +2393,8 @@ export default {
       renderStatus();
       ensureHead(tab);
       computeChanges();
+      applyRunMarks();
+      if (tab.lang !== 'http') refreshRoutes();
       if (tab.languageServer) { lspOpen(tab); scheduleHints(150); }
       scheduleOutline(120);
     }
@@ -1976,6 +2415,7 @@ export default {
         tab.wasDirty = now;
         if (now !== was) { renderTabs(); renderTree(); }
         scheduleChanges();
+        if (tab.lang === 'http') scheduleRunMarks();
         if (tab.lsp) scheduleLspSync(tab);
       }
       if (hintsField && (u.docChanged || u.viewportChanged)) scheduleHints(u.docChanged ? 600 : 250);
@@ -2044,6 +2484,7 @@ export default {
         tab.mtime = r.mtime; tab.size = r.size;
         toast(t('editor.saved', { file: baseName(tab.path) }), 'success');
         loadGit();
+        if (editor?.tab === tab && tab.lang !== 'http') refreshRoutes(true); // rotte spostate o nuove
       } catch (e) {
         tab.saving = false;
         if (e.status === 409) {
@@ -2462,6 +2903,7 @@ export default {
         <span>${esc(lang || t('editor.plain'))}</span>`,
         actions: `${canDiff(tab.path) ? `<button class="btn btn-ghost btn-sm" data-ed="diff" title="${esc(t('diff.title'))}">${icon('git-compare')} ${esc(t('diff.button'))}</button>` : ''}
         ${tab.formatter && tab.writable ? `<button class="btn btn-ghost btn-sm" data-ed="format" title="${esc(t('format.title'))}">${icon('wand-sparkles')} ${esc(t('format.button'))}</button>` : ''}
+        ${httpOn() && lastHttp?.request ? `<button class="btn btn-ghost btn-sm ${httpSending ? 'ed-out-on' : ''}" data-ed="http-last" title="${esc(t('http.rerun', { call: callTitle(lastHttp) }))}" aria-label="${esc(t('http.rerun', { call: callTitle(lastHttp) }))}">${icon('send')}</button>` : ''}
         ${ctx.hasExtension('npm') ? `<button class="btn btn-ghost btn-sm ${attached ? 'ed-out-on' : ''}" data-ed="output" title="${esc(t('output.button'))}" aria-label="${esc(t('output.button'))}">${icon('square-terminal')}</button>` : ''}
         <button class="btn btn-ghost btn-sm" data-ed="keys" title="${esc(t('keys.title'))}" aria-label="${esc(t('keys.title'))}">${icon('keyboard')}</button>
         <button class="btn btn-ghost btn-sm" data-ed="reload" title="${esc(t('editor.reloadFromDisk'))}" aria-label="${esc(t('editor.reloadFromDisk'))}">${icon('rotate-ccw')}</button>
@@ -2479,6 +2921,7 @@ export default {
       else if (a === 'format') formatTab(tab);
       else if (a === 'keys') showKeys();
       else if (a === 'sqldb') { const r = e.target.closest('[data-ed]').getBoundingClientRect(); sqlDbMenu(r.left, r.top); }
+      else if (a === 'http-last') { if (lastHttp?.request) sendHttp(lastHttp); }
       else if (a === 'output') { const r = e.target.closest('[data-ed]').getBoundingClientRect(); outputMenu(r.left, r.top); }
       else if (a === 'lsp') restartServers(tab);
       else if (a === 'lint' && editor) {
@@ -2502,6 +2945,7 @@ export default {
     // aperta da un'altra estensione: { project, path?, line?, column? } o { file } (percorso assoluto)
     this.focus = async params => {
       if (!params) return;
+      if (params.route && typeof params.route === 'object') { openRoute(params.route); return; }
       if (typeof params.file === 'string' && params.file) {
         let r;
         try { r = await api.locate({ path: params.file }); } catch (e) { if (!e.vault) toast(e.message, 'error'); return; }
