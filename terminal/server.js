@@ -38,11 +38,15 @@ module.exports = function createTerminal(ctx) {
     }
     return out;
   }
-  const info = s => ({ id: s.id, title: s.title, shell: s.shell, cwd: s.cwd, projectId: s.projectId, cols: s.cols, rows: s.rows, exited: s.exited, exitCode: s.exitCode, createdAt: s.createdAt, pid: s.pid });
+  const info = s => ({ id: s.id, title: s.title, tag: s.tag, shell: s.shell, cwd: s.cwd, projectId: s.projectId, cols: s.cols, rows: s.rows, exited: s.exited, exitCode: s.exitCode, createdAt: s.createdAt, pid: s.pid });
   const size = (v, def, max) => { const n = Number(v); return Number.isInteger(n) && n >= 2 && n <= max ? n : def; };
   const sessionOr404 = id => { const s = sessions.get(String(id)); if (!s) throw ctx.error(404, 'session_not_found'); return s; };
 
-  function create({ projectId = null, shell = null, cols, rows, command = null } = {}) {
+  const TITLE_RE = /^[^\u0000-\u001f\u007f]{1,80}$/;
+  const TAG_RE = /^[a-z0-9:_-]{1,60}$/;
+  function create({ projectId = null, shell = null, cols, rows, command = null, title = null, tag = null } = {}) {
+    if (title != null && (typeof title !== 'string' || !TITLE_RE.test(title.trim()))) throw ctx.error(400, 'title_invalid');
+    if (tag != null && (typeof tag !== 'string' || !TAG_RE.test(tag))) throw ctx.error(400, 'tag_invalid');
     if (!pty) throw ctx.error(503, 'pty_missing', { error: ptyError || '' });
     if (sessions.size >= MAX_SESSIONS) throw ctx.error(429, 'too_many', { max: MAX_SESSIONS });
     let cwd = os.homedir(), project = null;
@@ -62,7 +66,7 @@ module.exports = function createTerminal(ctx) {
     const id = `t${Date.now().toString(36)}${(++seq).toString(36)}`;
     const s = {
       id, proc, pid: proc.pid, shell: sh.name, cwd, projectId: project?.id || null,
-      title: project ? `${project.label} · ${sh.name}` : `${sh.name} · ~`,
+      title: title ? title.trim() : project ? `${project.label} · ${sh.name}` : `${sh.name} · ~`, tag: tag || null,
       cols: c, rows: r, buffer: '', listeners: new Set(), exited: false, exitCode: null, createdAt: new Date().toISOString(),
       pending: '', timer: null,
     };
@@ -97,8 +101,50 @@ module.exports = function createTerminal(ctx) {
     sessions.delete(s.id);
   }
 
+  // ---- agenti: comandi da lanciare nella shell del progetto, decisi dall'utente (nome, comando e
+  // come scrivere il riferimento a un file: {path}, {line}, {start}, {end}) ----
+  const MAX_AGENTS = 20;
+  const CTRL_RE = /[\u0000-\u001f\u007f]/;
+  function checkAgent(a) {
+    const b = a && typeof a === 'object' ? a : {};
+    const name = typeof b.name === 'string' ? b.name.trim() : '';
+    if (!name || name.length > 40 || CTRL_RE.test(name)) throw ctx.error(400, 'agent_name');
+    const command = typeof b.command === 'string' ? b.command.trim() : '';
+    if (!command || command.length > 2000 || CTRL_RE.test(command)) throw ctx.error(400, 'agent_command', { name });
+    const tpl = (v, def) => {
+      const x = typeof v === 'string' ? v : def;
+      if (x.length > 200 || CTRL_RE.test(x)) throw ctx.error(400, 'agent_mention', { name });
+      return x;
+    };
+    if (typeof b.id !== 'string' || !/^[a-z0-9]{4,32}$/.test(b.id)) throw ctx.error(400, 'agent_name');
+    return { id: b.id, name, command, mention: tpl(b.mention, '@{path}'), mentionLines: tpl(b.mentionLines, '@{path}#{start}-{end}') };
+  }
+  function checkAgents(list) {
+    if (!Array.isArray(list) || list.length > MAX_AGENTS) throw ctx.error(400, 'agents_invalid');
+    const ids = new Set();
+    return list.map(a => { const x = checkAgent(a); if (ids.has(x.id)) throw ctx.error(400, 'agents_invalid'); ids.add(x.id); return x; });
+  }
+  const agents = () => ctx.config.get('terminalAgents')?.agents || [];
+  const config = {
+    terminalAgents: {
+      empty: { agents: [] },
+      validate(value) {
+        if (!value || typeof value !== 'object') throw ctx.error.config('agents_invalid');
+        try { checkAgents(value.agents); } catch { throw ctx.error.config('agents_invalid'); }
+      },
+      // import in unione: gli agenti nuovi si aggiungono, quelli con lo stesso id restano
+      merge(current, incoming) {
+        const have = new Set((current?.agents || []).map(a => a.id));
+        return { agents: [...(current?.agents || []), ...(incoming?.agents || []).filter(a => !have.has(a.id))].slice(0, MAX_AGENTS) };
+      },
+    },
+  };
+
   return {
+    config,
     handlers: {
+      agents(req, res) { res.json({ agents: agents() }); },
+      saveAgents(req, res) { const list = checkAgents(req.body?.agents); ctx.config.set('terminalAgents', { agents: list }); res.json({ agents: list }); },
       info(req, res) { res.json({ available: !!pty, error: pty ? null : ptyError, shells: shells(), platform: process.platform, home: os.homedir() }); },
       list(req, res) { res.json({ sessions: [...sessions.values()].map(info) }); },
       create(req, res) { res.json({ session: info(create(req.body || {})) }); },

@@ -130,3 +130,30 @@ test('add-on facoltativo di NPM: "Esegui nella shell" sulla riga degli script, t
   await srv.request('POST', '/api/core/extensions-admin/npm/enabled', { body: { enabled: true } });
   assert.equal((await list()).find(e => e.code === 'terminal').addonActive, true);
 });
+
+test('agenti: salvati in config con le loro regole, esportati; sessione con titolo ed etichetta', { skip: !unix && 'shell POSIX' }, async () => {
+  assert.deepEqual((await api('GET', '/agents')).json.agents, []);
+  const ok = { id: 'ag01abcd', name: 'Mio agente', command: 'echo agente-$((2+3))' };
+  let r = await api('PUT', '/agents', { agents: [ok] });
+  assert.equal(r.status, 200, r.text);
+  assert.deepEqual(r.json.agents[0], { ...ok, mention: '@{path}', mentionLines: '@{path}#{start}-{end}' });
+  for (const [bad, code] of [[{ ...ok, name: '' }, 'agent_name'], [{ ...ok, command: 'a\nrm -rf' }, 'agent_command'], [{ ...ok, mention: 'x\u0007' }, 'agent_mention'], [{ ...ok, id: '../x' }, 'agent_name']]) {
+    r = await api('PUT', '/agents', { agents: [bad] });
+    assert.equal(r.json.code, `terminal.${code}`, JSON.stringify(bad));
+  }
+  assert.equal((await api('PUT', '/agents', { agents: [ok, ok] })).json.code, 'terminal.agents_invalid');
+  assert.equal((await api('GET', '/agents')).json.agents.length, 1);
+  // nell'esportazione, con la sua casella
+  const ex = await srv.request('GET', '/api/core/config/export?sections=terminalAgents');
+  assert.equal(ex.status, 200);
+  assert.equal(JSON.parse(ex.text).terminalAgents.agents[0].name, 'Mio agente');
+  // sessione dell'agente: titolo ed etichetta scelti da chi la apre, comando scritto nella shell
+  r = await api('POST', '/sessions', { projectId: 'demo', shell: '/bin/sh', command: ok.command, title: 'Mio agente · Demo', tag: 'agent:ag01abcd' });
+  assert.equal(r.status, 200, r.text);
+  assert.deepEqual([r.json.session.title, r.json.session.tag], ['Mio agente · Demo', 'agent:ag01abcd']);
+  assert.match((await readStream(r.json.session.id, 'agente-5')).text, /agente-5/);
+  assert.equal((await api('GET', '/sessions')).json.sessions.find(s => s.id === r.json.session.id).tag, 'agent:ag01abcd');
+  await api('POST', `/sessions/${r.json.session.id}/close`, {});
+  assert.equal((await api('POST', '/sessions', { shell: '/bin/sh', tag: 'Agent X' })).json.code, 'terminal.tag_invalid');
+  assert.equal((await api('POST', '/sessions', { shell: '/bin/sh', title: 'a\u0001' })).json.code, 'terminal.title_invalid');
+});

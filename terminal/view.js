@@ -2,8 +2,9 @@
 // segue il pannello, colori dal tema di Kelbo (variabili --terminal-* e --ansi-*). Le sessioni
 // vivono nel backend: ricaricando la pagina ci si ricollega e l'output recente si rivede.
 
+import { termTheme, termFont, loadXterm } from './addon.js';
+
 const FONT_KEY = 'kelbo.terminal.font';
-const ANSI = ['black', 'red', 'green', 'yellow', 'blue', 'magenta', 'cyan', 'white'];
 
 export default {
   async mount(ctx) {
@@ -13,31 +14,14 @@ export default {
     const store = { get: (k, d) => { try { return localStorage.getItem(k) ?? d; } catch { return d; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch { /* solo ora */ } } };
 
     // xterm.js dal backend dell'estensione (stesso server: CSP rispettata, niente CDN)
-    if (!document.getElementById('kelbo-xterm-css')) {
-      const link = document.createElement('link');
-      link.id = 'kelbo-xterm-css'; link.rel = 'stylesheet'; link.href = '/api/ext/terminal/vendor/xterm.css';
-      document.head.appendChild(link);
-    }
-    const [{ Terminal }, { FitAddon }] = await Promise.all([import('/api/ext/terminal/vendor/xterm.mjs'), import('/api/ext/terminal/vendor/addon-fit.mjs')]);
+    const { Terminal, FitAddon } = await loadXterm();
 
     let info = { available: false, shells: [] };
     const sessions = new Map(); // id → { info, term, fit, el, closeStream, queue, sending }
     let active = null;
     let fontSize = Math.min(24, Math.max(9, Number(store.get(FONT_KEY, 13)) || 13));
 
-    // colori dal tema attivo
-    function theme() {
-      const cs = getComputedStyle(document.documentElement);
-      const v = name => cs.getPropertyValue(name).trim();
-      const th = { background: v('--terminal-bg') || '#0d1117', foreground: v('--terminal-text') || '#e6edf3', cursor: v('--accent') || '#388bfd', selectionBackground: 'rgba(56,139,253,.35)' };
-      for (const c of ANSI) {
-        const cap = c[0].toUpperCase() + c.slice(1);
-        th[c] = v(`--ansi-${c}`) || undefined;
-        th[`bright${cap}`] = v(`--ansi-bright-${c}`) || undefined;
-      }
-      return th;
-    }
-    const fontFamily = () => getComputedStyle(document.documentElement).getPropertyValue('--font').trim() || 'ui-monospace, Menlo, Consolas, monospace';
+    const theme = termTheme, fontFamily = termFont;
 
     // ---- sessioni ----
     function attach(si) {
