@@ -4,6 +4,8 @@ All notable changes to the `swagger` extension. The format follows [Keep a Chang
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-23
+
 ### Added
 - **OpenAPI preview in the Editor** (optional add-on of `editor` 2.15 or later, point `preview`): next to an OpenAPI 3 / Swagger 2 `.yaml` or `.json` file opened in the editor, *Preview* shows it in Swagger UI, updated while typing. The Swagger tab works as before, with or without the editor.
 
