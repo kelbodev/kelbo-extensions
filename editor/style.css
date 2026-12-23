@@ -300,3 +300,4 @@
 .ed-color-pop input[type=color]{width:34px;height:28px;padding:0;border:1px solid var(--border);border-radius:5px;background:none;cursor:pointer}
 .ed-color-pop [data-color-text]{width:190px;font-family:var(--mono,monospace);font-size:12px}
 .ed-color-pop .ed-bad{border-color:var(--danger)}
+.ed .ed-disk-changed{color:var(--warning,#d29922)}

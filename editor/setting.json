@@ -29,6 +29,11 @@
         "handler": "readFile"
       },
       {
+        "method": "POST",
+        "path": "/projects/:id/stat",
+        "handler": "statFiles"
+      },
+      {
         "method": "GET",
         "path": "/projects/:id/image",
         "handler": "image"

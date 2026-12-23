@@ -460,3 +460,13 @@ test('immagini per l\'anteprima Markdown: solo i tipi di immagine, dentro il pro
     assert.equal((await srv.request('GET', '/api/ext/editor/projects/app/image?path=out.png')).status, 400);
   }
 });
+
+test('stat dei file aperti: data di modifica, mancanti, fuori dal progetto', async () => {
+  const r = await api('POST', '/projects/app/stat', { paths: ['README.md', 'nope.txt', '../x', 'src'] });
+  assert.equal(r.status, 200, r.text);
+  const [a, b, c, d] = r.json.files;
+  assert.equal(a.path, 'README.md'); assert.ok(a.mtime > 0); assert.ok(a.size > 0);
+  assert.deepEqual([b.missing, c.missing, d.missing], [true, true, true]);
+  assert.equal((await api('POST', '/projects/app/stat', { paths: 'README.md' })).status, 400);
+  assert.equal((await api('POST', '/projects/app/stat', { paths: Array(301).fill('a') })).status, 400);
+});

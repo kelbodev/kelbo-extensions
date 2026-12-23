@@ -241,6 +241,22 @@ module.exports = function createEditor(ctx) {
     res.json(discoverPhpRoutes(root));
   }
 
+  // data di modifica dei file aperti, per riprendere quelli cambiati su disco (da un agente, un
+  // altro editor, git…): un file che non c'è più (o non si legge) è missing
+  function statFiles(req, res) {
+    const p = project(req.params.id);
+    const list = req.body?.paths;
+    if (!Array.isArray(list) || list.length > 300 || list.some(x => typeof x !== 'string')) throw ctx.error(400, 'bad_files');
+    const files = list.map(rel => {
+      try {
+        const r = resolve(p, rel);
+        const st = fs.statSync(r.real);
+        return st.isFile() ? { path: rel, mtime: st.mtimeMs, size: st.size } : { path: rel, missing: true };
+      } catch { return { path: rel, missing: true }; }
+    });
+    res.json({ files });
+  }
+
   async function headFile(req, res) {
     const p = project(req.params.id);
     const { root, rel } = resolve(p, req.query.path);
@@ -565,5 +581,5 @@ module.exports = function createEditor(ctx) {
   lsp = createLsp(ctx, { project, resolve, maxFile: MAX_FILE });
   const lspHandlers = Object.fromEntries(Object.entries(lsp.handlers).map(([k, fn]) => [k, locked(fn)]));
 
-  return { handlers: { tree: locked(tree), readFile: locked(readFile), writeFile: locked(writeFile), create: locked(create), rename: locked(rename), remove: locked(remove), gitStatus: locked(gitStatus), blame: locked(blame), commitInfo: locked(commitInfo), headFile: locked(headFile), image: locked(image), phpRoutes: locked(phpRoutes), files: locked(files), search: locked(search), replace: locked(replace), locate: locked(locate), format: locked(format), lint: locked(lint), codemirror, ...lspHandlers }, shutdown: () => lsp.shutdown() };
+  return { handlers: { tree: locked(tree), readFile: locked(readFile), writeFile: locked(writeFile), create: locked(create), rename: locked(rename), remove: locked(remove), gitStatus: locked(gitStatus), blame: locked(blame), commitInfo: locked(commitInfo), headFile: locked(headFile), statFiles: locked(statFiles), image: locked(image), phpRoutes: locked(phpRoutes), files: locked(files), search: locked(search), replace: locked(replace), locate: locked(locate), format: locked(format), lint: locked(lint), codemirror, ...lspHandlers }, shutdown: () => lsp.shutdown() };
 };

@@ -233,6 +233,7 @@ export default {
     const baseName = p => p.split('/').pop();
     const api = {
       tree: (dir, prompt = true) => guarded(() => ctx.api.get(`/projects/${encodeURIComponent(projectId)}/tree?path=${encodeURIComponent(dir)}`), prompt),
+      stat: paths => guarded(() => ctx.api.post(`/projects/${encodeURIComponent(projectId)}/stat`, { paths }), false),
       read: (file, prompt = true) => guarded(() => ctx.api.get(`/projects/${encodeURIComponent(projectId)}/file?path=${encodeURIComponent(file)}`), prompt),
       head: file => guarded(() => ctx.api.get(`/projects/${encodeURIComponent(projectId)}/head?path=${encodeURIComponent(file)}`), false),
       write: body => guarded(() => ctx.api.put(`/projects/${encodeURIComponent(projectId)}/file`, body), true),
@@ -607,6 +608,7 @@ export default {
         if (r.binary) tab.kind = 'binary';
         else if (r.tooLarge) { tab.kind = 'tooLarge'; tab.limit = r.limit; }
         else {
+          delete tab.diskChanged;
           Object.assign(tab, { kind: 'text', content: r.content, crlf: r.content.includes('\r\n'), indent: indentUnit(r.content), wasDirty: false, lintError: null });
           // testo nuovo: stato (e cronologia di annulla) rifatto; la posizione resta
           if (editor?.tab === tab) { editor.view.destroy(); editor = null; }
@@ -3345,6 +3347,7 @@ export default {
       try {
         const r = await api.write({ path: tab.path, content, mtime: tab.mtime, ...(force ? { force: true } : {}) });
         if (doc) tab.savedDoc = doc;
+        delete tab.diskChanged;
         tab.wasDirty = !!stateOf(tab) && !stateOf(tab).doc.eq(tab.savedDoc);
         tab.mtime = r.mtime; tab.size = r.size;
         toast(t('editor.saved', { file: baseName(tab.path) }), 'success');
@@ -3368,6 +3371,98 @@ export default {
       renderTabs(); renderTree(); renderStatus();
       return true;
     }
+    // ---- file cambiati su disco mentre sono aperti (un agente nel terminale, un altro editor, git) ----
+    // controllati ogni pochi secondi con la sezione a vista: una scheda senza modifiche prende il
+    // testo nuovo come una modifica (cursore e scorrimento restano, Ctrl+Z la annulla); una con
+    // modifiche non salvate lo dice nella barra di stato, con Ricarica
+    let diskBusy = false;
+    async function checkDisk() {
+      if (diskBusy || locked || !projectId || !ctx.isActive() || document.visibilityState !== 'visible') return;
+      const open = tabs.filter(tb => tb.kind === 'text' && typeof tb.mtime === 'number');
+      if (!open.length) return;
+      diskBusy = true;
+      const pid = projectId;
+      try {
+        const r = await api.stat(open.map(tb => tb.path));
+        if (pid !== projectId) return;
+        for (const f of r.files || []) {
+          const tab = open.find(tb => tb.path === f.path);
+          if (!tab || !tabs.includes(tab) || f.missing || Math.abs(f.mtime - tab.mtime) <= 1) continue;
+          if (dirty(tab)) { if (tab.diskChanged !== f.mtime) { tab.diskChanged = f.mtime; if (tabs[current] === tab) renderStatus(); renderTabs(); } }
+          else await takeFromDisk(tab);
+        }
+      } catch { /* di nuovo al prossimo giro */ }
+      finally { diskBusy = false; }
+    }
+    // modifiche riga per riga da prev a next: righe uguali in cima e in fondo, nel mezzo la più lunga
+    // sottosequenza comune (se il mezzo non è enorme, altrimenti un pezzo solo)
+    function lineChanges(prev, next) {
+      const A = prev.split('\n'), B = next.split('\n');
+      const offs = [0];
+      for (const l of A) offs.push(offs[offs.length - 1] + l.length + 1);
+      let top = 0;
+      while (top < A.length && top < B.length && A[top] === B[top]) top++;
+      let bot = 0;
+      while (bot < A.length - top && bot < B.length - top && A[A.length - 1 - bot] === B[B.length - 1 - bot]) bot++;
+      const a = A.slice(top, A.length - bot), b = B.slice(top, B.length - bot);
+      // pezzo di righe [i0,i1) di A sostituito da [j0,j1) di B (posizioni nel testo di prev)
+      const changes = [];
+      const piece = (i0, i1, j0, j1) => {
+        if (i0 === i1 && j0 === j1) return;
+        const ins = B.slice(top + j0, top + j1).join('\n');
+        if (i0 === i1) { // solo righe nuove, prima della riga i0
+          const at = offs[top + i0];
+          if (top + i0 < A.length) changes.push({ from: at, insert: `${ins}\n` });
+          else changes.push({ from: prev.length, insert: `\n${ins}` });
+          return;
+        }
+        const from = offs[top + i0], end = offs[top + i1] - 1; // fine dell'ultima riga, senza a capo
+        if (j0 === j1) { // righe tolte, con il loro a capo
+          if (top + i1 < A.length) changes.push({ from, to: end + 1 });
+          else changes.push({ from: Math.max(0, from - 1), to: end });
+          return;
+        }
+        changes.push({ from, to: end, insert: ins });
+      };
+      if (a.length * b.length > 4e6) { piece(0, a.length, 0, b.length); return changes; }
+      // LCS sulle righe del mezzo
+      const n = a.length, m = b.length, L = Array.from({ length: n + 1 }, () => new Uint32Array(m + 1));
+      for (let i = n - 1; i >= 0; i--) for (let j = m - 1; j >= 0; j--) L[i][j] = a[i] === b[j] ? L[i + 1][j + 1] + 1 : Math.max(L[i + 1][j], L[i][j + 1]);
+      let i = 0, j = 0, si = 0, sj = 0;
+      while (i < n && j < m) {
+        if (a[i] === b[j]) { piece(si, i, sj, j); i++; j++; si = i; sj = j; }
+        else if (L[i + 1][j] >= L[i][j + 1]) i++;
+        else j++;
+      }
+      piece(si, n, sj, m);
+      return changes;
+    }
+    async function takeFromDisk(tab) {
+      let r;
+      try { r = await api.read(tab.path, false); } catch { return; }
+      if (!tabs.includes(tab) || tab.kind !== 'text' || dirty(tab)) return;
+      if (r.binary || r.tooLarge) { loadInto(tab); return; }
+      const st = stateOf(tab);
+      const next = r.content.replace(/\r\n/g, '\n'), prev = st.doc.toString();
+      Object.assign(tab, { mtime: r.mtime, size: r.size, crlf: r.content.includes('\r\n') });
+      delete tab.diskChanged;
+      if (next !== prev) {
+        // solo le righe cambiate: cursore, selezioni e segni sulle altre righe non si muovono
+        const tr = st.update({ changes: lineChanges(prev, next), userEvent: 'input.disk' });
+        tab.savedDoc = tr.state.doc;
+        if (editor?.tab === tab) editor.view.dispatch(tr);
+        else { tab.state = tr.state; if (tab.lsp) lspSync(tab); }
+        tab.wasDirty = false;
+        delete tab.head; // diff dall'HEAD ricalcolato
+        if (editor?.tab === tab) { ensureHead(tab); computeChanges(); }
+      }
+      renderTabs();
+      if (tabs[current] === tab) renderStatus();
+    }
+    const diskTimer = setInterval(checkDisk, 3000);
+    const onFocusDisk = () => checkDisk();
+    window.addEventListener('focus', onFocusDisk);
+
     async function reloadFromDisk(tab, confirmed = false) {
       if (dirty(tab) && !confirmed) {
         const choice = await askChoice(t('editor.reloadFromDisk'), t('editor.confirmReload', { file: tab.path }), [
@@ -3978,6 +4073,7 @@ export default {
       setStatus({
         left: `<span class="ed-status-path">${esc(tab.path)}</span>
         ${gs ? `<span class="ed-git-badge ed-git-${gs}">${esc(t(`git.${gs}`))}</span>` : ''}
+        ${tab.diskChanged && dirty(tab) ? `<button class="btn btn-ghost btn-sm ed-disk-changed" data-ed="reload" title="${esc(t('editor.diskChangedTitle'))}">${icon('file-warning')} ${esc(t('editor.diskChanged'))}</button>` : ''}
         ${tab.writable ? '' : `<span class="ed-badge" title="${esc(t('editor.readOnlyTitle'))}">${icon('lock')} ${esc(t('editor.readOnly'))}</span>`}`,
         chips: `${componentChips(tab)}${problems}${lspChips}${st ? sqlDbChip(tab, st) : ''}`,
         pos: `<span>${esc(pos)}</span>
@@ -4072,7 +4168,8 @@ export default {
     this.unmount = () => {
       attached?.close?.(); attached = null;
       dropPathAction?.();
-      clearInterval(gitTimer);
+      clearInterval(gitTimer); clearInterval(diskTimer);
+      window.removeEventListener('focus', onFocusDisk);
       clearTimeout(changesTimer); clearTimeout(lspSyncTimer); clearTimeout(sigTimer); clearTimeout(hintTimer); clearTimeout(outlineTimer);
       lspStopListening();
       editor?.view.destroy();
