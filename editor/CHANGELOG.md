@@ -4,6 +4,8 @@ All notable changes to the `editor` extension. The format follows [Keep a Change
 
 ## [Unreleased]
 
+## [2.10.0] - 2026-12-23
+
 ### Added
 - **HTTP routes in the margin**: a ▶ on the lines that define a route (Express, found by the HTTP section for the sections linked to the project; CodeIgniter 4 `app/Config/Routes.php` with groups, `match` and `resource`; CodeIgniter 3 `config/routes.php` and the public methods of the controllers) and on the controller methods that handle it. The menu sends the request (route parameters without a section variable are asked first), opens it in the HTTP section (an existing request for that route, or a new one), or goes to the controller or to the route definition. Requests go through the project's HTTP section, with its variables, active environment and logins; a project without one is offered a new section.
 - **Response under the editor**, in a bottom panel shared with the output of the npm scripts: with both open they sit side by side. Status, time, size, headers and the body (JSON as a tree); *Send again*, *Open in the code* and, for saved requests, *Open the request in the HTTP section*. The panel height is dragged from its top edge and kept in the browser.
