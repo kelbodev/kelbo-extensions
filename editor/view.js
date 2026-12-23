@@ -211,7 +211,7 @@ export default {
       if (value) keepEditorState();
       locked = value;
       ctx.root.querySelector('.ed').classList.toggle('ed-is-locked', value);
-      renderBranch(); renderTree(); renderTabs(); renderEditor(); renderFind();
+      renderBranch(); renderTree(); renderTabs(); renderEditor(); renderFind(); renderOutline();
       if (!value) {
         loadGit();
         reloadTree();
@@ -385,9 +385,25 @@ export default {
       ctx.ui.patch(el, level('', 0));
     }
 
+    $(ctx.sidebar, 'outline-filter').addEventListener('input', e => { outline.filter = e.target.value; renderOutline(); });
     ctx.sidebar.addEventListener('click', e => {
       if (e.target.closest('[data-action="quick-open"]')) { quickOpen(); return; }
       if (e.target.closest('[data-action="search"]')) { toggleSearch(); return; }
+      if (e.target.closest('[data-action="outline-toggle"]')) {
+        outlineOpen = !outlineOpen;
+        try { localStorage.setItem(OUTLINE_STORE, outlineOpen ? '1' : '0'); } catch { /* solo per questa pagina */ }
+        renderOutline(); if (outlineOpen) scheduleOutline(0);
+        return;
+      }
+      const sym = e.target.closest('[data-sym]');
+      if (sym && editor) {
+        const [line, ch] = sym.dataset.sym.split(':').map(Number);
+        const v = editor.view;
+        const at = fromLsp(v.state.doc, { line, character: ch });
+        v.dispatch({ selection: { anchor: at }, effects: CM.EditorView.scrollIntoView(at, { y: 'center' }) });
+        v.focus();
+        return;
+      }
       if (e.target.closest('[data-action="new-file"]')) { newEntry('file', targetDir); return; }
       if (e.target.closest('[data-action="new-dir"]')) { newEntry('dir', targetDir); return; }
       const d = e.target.closest('[data-dir]');
@@ -935,7 +951,7 @@ export default {
           Object.assign(s, { state: data.state, error: data.error });
           if (data.state !== 'ready') { tab.lsp.dead = true; diagsOf(tab.path).delete(data.key); }
         }
-        if (editor && tabs[current] === editor.tab) { refreshDiagnostics(); queueStatus(); scheduleHints(0); }
+        if (editor && tabs[current] === editor.tab) { refreshDiagnostics(); queueStatus(); scheduleHints(0); scheduleOutline(0); }
       }
     }
 
@@ -958,7 +974,7 @@ export default {
       for (const d of r.diagnostics) if (!known.has(d.server)) known.set(d.server, d.diagnostics);
       // cambiato mentre si apriva: il testo nuovo
       if (stateOf(tab) && !stateOf(tab).doc.eq(doc)) lspSync(tab);
-      if (editor?.tab === tab) { syncConfig(editor.view, tab); refreshDiagnostics(); scheduleHints(0); }
+      if (editor?.tab === tab) { syncConfig(editor.view, tab); refreshDiagnostics(); scheduleHints(0); scheduleOutline(0); }
       queueStatus();
     }
     // testo dell'editor mandato ai server (prima di ogni richiesta e poco dopo ogni modifica)
@@ -1383,6 +1399,118 @@ export default {
       queueStatus();
     }
 
+    // Struttura del file in fondo alla barra laterale: classi, funzioni, metodi, proprietà… dal
+    // language server (documentSymbol) o, senza, dall'albero sintattico; clic: ci si va
+    const OUTLINE_STORE = 'kelbo.editor.outline';
+    const SYMBOL_KINDS = { 2: ['module', 'package'], 3: ['namespace', 'braces'], 4: ['package', 'package'], 5: ['class', 'box'], 6: ['method', 'square-function'], 7: ['property', 'tag'], 8: ['field', 'tag'], 9: ['constructor', 'hammer'], 10: ['enum', 'list-ordered'], 11: ['interface', 'component'], 12: ['function', 'square-function'], 13: ['variable', 'variable'], 14: ['constant', 'pi'], 22: ['enumMember', 'list'], 23: ['struct', 'box'], 26: ['type', 'type'], 15: ['string', 'quote'], 18: ['array', 'brackets'], 19: ['object', 'braces'] };
+    let outlineOpen = (() => { try { return localStorage.getItem(OUTLINE_STORE) !== '0'; } catch { return true; } })();
+    let outline = { tab: null, doc: null, list: [], filter: '' }, outlineTimer = null, outlineSeq = 0;
+    // simboli dall'albero sintattico (nomi dei nodi dei parser di CodeMirror per JS/TS, PHP, Python, CSS, Markdown)
+    const TREE_SYMBOLS = {
+      ClassDeclaration: 5, ClassDefinition: 5, InterfaceDeclaration: 11, EnumDeclaration: 10, TypeAliasDeclaration: 26, TraitDeclaration: 11,
+      FunctionDeclaration: 12, FunctionDefinition: 12, MethodDeclaration: 6, PropertyDeclaration: 7, PropertyDefinition: 7,
+      RuleSet: 5, ATXHeading1: 2, ATXHeading2: 3, ATXHeading3: 4, ATXHeading4: 4, ATXHeading5: 4, ATXHeading6: 4, SetextHeading1: 2, SetextHeading2: 3,
+    };
+    const NAME_NODES = new Set(['VariableDefinition', 'PropertyDefinition', 'TypeDefinition', 'Name', 'VariableName', 'DefName', 'PropertyName', 'ClassName']);
+    function treeSymbols(state) {
+      const tree = CM.syntaxTree(state), doc = state.doc;
+      const roots = [], stack = [];
+      const pos = p => { const l = doc.lineAt(p); return { line: l.number - 1, character: p - l.from }; };
+      let count = 0;
+      tree.iterate({
+        enter: n => {
+          if (count > 3000) return false;
+          let kind = TREE_SYMBOLS[n.name];
+          // const/let in cima al file (o esportate)
+          if (!kind && n.name === 'VariableDeclaration' && ['Script', 'ExportDeclaration'].includes(n.node.parent?.name)) kind = /^\s*(export\s+)?const\b/.test(state.sliceDoc(n.from, n.from + 20)) ? 14 : 13;
+          if (!kind) return;
+          let name = '', at = n.from;
+          if (n.name === 'RuleSet') name = state.sliceDoc(n.from, Math.min(n.to, doc.lineAt(n.from).to)).replace(/\{.*$/, '').trim();
+          else if (/Heading/.test(n.name)) name = state.sliceDoc(n.from, n.to).split('\n')[0].replace(/^#+\s*/, '').trim();
+          else {
+            // il nome è un figlio del nodo o, come per le proprietà PHP (PropertyDeclarator), un nipote
+            const named = c => { for (let k = c.firstChild; k; k = k.nextSibling) if (NAME_NODES.has(k.name)) return k; return null; };
+            let c = named(n.node);
+            for (let k = n.node.firstChild; !c && k; k = k.nextSibling) c = named(k);
+            if (c) { name = state.sliceDoc(c.from, c.to); at = c.from; }
+          }
+          if (!name) return;
+          count++;
+          while (stack.length && stack[stack.length - 1].end <= n.from) stack.pop();
+          const sym = { name: name.slice(0, 200), detail: '', kind, range: { start: pos(n.from), end: pos(n.to) }, at: pos(at), children: [], end: n.to };
+          (stack.length ? stack[stack.length - 1].children : roots).push(sym);
+          stack.push(sym);
+        },
+      });
+      return roots;
+    }
+    let outlineMarkQueued = false;
+    function queueOutlineMark() {
+      if (outlineMarkQueued) return;
+      outlineMarkQueued = true;
+      requestAnimationFrame(() => { outlineMarkQueued = false; markOutline(); });
+    }
+    function scheduleOutline(delay = 600) {
+      clearTimeout(outlineTimer);
+      outlineTimer = setTimeout(loadOutline, delay);
+    }
+    async function loadOutline() {
+      if (!outlineOpen || locked) { renderOutline(); return; }
+      const tab = editor?.tab;
+      if (!tab) { outline = { ...outline, tab: null, doc: null, list: [] }; renderOutline(); return; }
+      const seq = ++outlineSeq;
+      const doc = editor.view.state.doc;
+      const srv = readyServers(tab, 'documentSymbol')[0];
+      let list = null;
+      if (srv) list = await lspRequest(tab, srv, 'textDocument/documentSymbol', {});
+      if (seq !== outlineSeq || editor?.tab !== tab) return;
+      if (!Array.isArray(list)) list = treeSymbols(editor.view.state);
+      const sortRec = arr => { arr.sort((a, b) => a.at.line - b.at.line || a.at.character - b.at.character); arr.forEach(x => sortRec(x.children || [])); return arr; };
+      outline = { ...outline, tab, doc, list: sortRec(list) };
+      renderOutline();
+    }
+    function renderOutline() {
+      const box = $(ctx.sidebar, 'outline');
+      if (!box) return;
+      box.classList.toggle('ed-outline-closed', !outlineOpen);
+      box.hidden = locked || searchState.open;
+      box.querySelector('.ed-outline-head').setAttribute('aria-expanded', String(outlineOpen));
+      const listEl = $(ctx.sidebar, 'outline-list');
+      const f = outline.filter.trim().toLowerCase();
+      let total = 0;
+      const rows = [];
+      const walk = (arr, depth) => {
+        for (const s of arr) {
+          const kids = s.children || [];
+          const self = !f || s.name.toLowerCase().includes(f);
+          total++;
+          if (self) {
+            const [kn, ic] = SYMBOL_KINDS[s.kind] || ['symbol', 'dot'];
+            rows.push(`<button type="button" class="ed-sym ed-sym-${kn}" data-sym="${s.at.line}:${s.at.character}" data-range="${s.range.start.line}:${s.range.end.line}" style="--depth:${f ? 0 : depth}" title="${esc(s.detail ? `${s.name} ${s.detail}` : s.name)}">${icon(ic)}<span class="ed-sym-name">${esc(s.name)}</span>${s.detail ? `<span class="ed-sym-detail">${esc(s.detail)}</span>` : ''}</button>`);
+          }
+          walk(kids, depth + 1);
+        }
+      };
+      walk(outline.list, 0);
+      $(ctx.sidebar, 'outline-count').textContent = outline.tab ? fmt.number(total) : '';
+      listEl.innerHTML = !outline.tab ? `<div class="ed-tree-msg">${esc(t('outline.noFile'))}</div>`
+        : rows.length ? rows.join('') : `<div class="ed-tree-msg">${esc(t(f ? 'outline.noMatch' : 'outline.empty'))}</div>`;
+      markOutline();
+    }
+    // simbolo più interno che contiene il cursore
+    function markOutline() {
+      const listEl = $(ctx.sidebar, 'outline-list');
+      if (!listEl || !editor || outline.tab !== editor.tab) return;
+      const line = editor.view.state.doc.lineAt(editor.view.state.selection.main.head).number - 1;
+      let best = null, size = Infinity;
+      for (const b of listEl.querySelectorAll('[data-range]')) {
+        const [a, z] = b.dataset.range.split(':').map(Number);
+        if (line >= a && line <= z && z - a <= size) { best = b; size = z - a; }
+      }
+      for (const b of listEl.querySelectorAll('.ed-sym.active')) if (b !== best) b.classList.remove('active');
+      if (best && !best.classList.contains('active')) { best.classList.add('active'); best.scrollIntoView({ block: 'nearest' }); }
+    }
+
     // menu contestuale del codice: comandi del language server, appunti, commento, formattazione
     function codeMenu(e, view) {
       const tab = editor?.tab;
@@ -1636,6 +1764,7 @@ export default {
       const body = $(ctx.root, 'body');
       if (editor) { keepEditorState(); editor.view.destroy(); editor = null; }
       const tab = tabs[current];
+      scheduleOutline(120); // senza editor (nessun file, binario, errore): struttura vuota
       if (locked) { body.innerHTML = lockedHtml(); renderStatus(); return; }
       const msg = text => { body.innerHTML = `<div class="ed-msg">${esc(text)}</div>`; renderStatus(); };
       if (!tab) return msg(t('editor.empty'));
@@ -1666,6 +1795,7 @@ export default {
       ensureHead(tab);
       computeChanges();
       if (tab.languageServer) { lspOpen(tab); scheduleHints(150); }
+      scheduleOutline(120);
     }
 
     // ogni modifica o spostamento nella vista
@@ -1687,6 +1817,7 @@ export default {
         if (tab.lsp) scheduleLspSync(tab);
       }
       if (hintsField && (u.docChanged || u.viewportChanged)) scheduleHints(u.docChanged ? 600 : 250);
+      if (outlineOpen) { if (u.docChanged) scheduleOutline(900); else if (u.selectionSet) queueOutlineMark(); }
       if (signatureField) signatureAfter(u);
       if (u.docChanged || u.selectionSet) { queueStatus(); if (find.open) queueFindCount(); }
       else if (u.transactions.some(tr => tr.effects.length)) { queueStatus(); if (find.open) queueFindCount(); }
@@ -2045,6 +2176,7 @@ export default {
       b.setAttribute('aria-pressed', String(searchState.open));
       b.classList.toggle('active', searchState.open);
       if (searchState.open) { renderResults(); searchForm.q.focus(); searchForm.q.select(); }
+      renderOutline();
     }
     function openSearch() {
       if (locked || !projectId) return;
@@ -2226,7 +2358,7 @@ export default {
       attached?.close?.(); attached = null;
       dropPathAction?.();
       clearInterval(gitTimer);
-      clearTimeout(changesTimer); clearTimeout(lspSyncTimer); clearTimeout(sigTimer); clearTimeout(hintTimer);
+      clearTimeout(changesTimer); clearTimeout(lspSyncTimer); clearTimeout(sigTimer); clearTimeout(hintTimer); clearTimeout(outlineTimer);
       lspStopListening();
       editor?.view.destroy();
       document.removeEventListener('keydown', onKey);

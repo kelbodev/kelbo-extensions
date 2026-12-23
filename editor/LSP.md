@@ -17,6 +17,7 @@ For a file handled by a running server (status bar chip with the server name):
 | References, with the text of each line | Shift+F12 |
 | Rename across the project; the files open in tabs, to review and save | F2 |
 | Parameter names (and types, if the server gives them) next to the code | inlay hints of the visible part; context menu to hide them |
+| Outline of the file (classes, functions, methods, properties…), the symbol under the cursor marked | Outline section at the bottom of the sidebar; without a server it comes from the syntax tree |
 | Problems of the server, next to ESLint's | wavy underline, margin, status bar, Ctrl/⌘+Shift+M |
 
 The same commands are in the context menu of the code. Clicking the chip shows the state of each server (with the reason when it is not available or it failed) and restarts it. Results outside the project (for example a `.d.ts` in the TypeScript installation) are listed but not opened.
@@ -49,5 +50,5 @@ module.exports = ctx => ({
   - `{ unavailable: ctx.error(404, 'name', params) }` when the server cannot run for this project (the tool is not installed, for example): the reason is shown translated in the status bar, from the provider's `errors.<name>`. It is asked again after 30 seconds.
 - The server speaks LSP on **stdin/stdout** (`Content-Length` framing). One server per project and provider; it gets the open documents (full text at every change, also before saving), it is stopped after 15 minutes without open files, and after 3 crashes in 3 minutes it stays stopped until the user restarts it.
 - Diagnostics: both `textDocument/publishDiagnostics` and pull diagnostics (`textDocument/diagnostic`, as TypeScript 7 does) are supported.
-- The client accepts only the requests it uses (completion and resolve, hover, signature help, definition, type definition, references, prepare rename, rename, inlay hints); positions are UTF-16 as in LSP.
+- The client accepts only the requests it uses (completion and resolve, hover, signature help, definition, type definition, references, prepare rename, rename, inlay hints, document symbols — both the tree and the flat form); positions are UTF-16 as in LSP.
 - The routes are behind the master password like the rest of the editor; `ctx.providers()` is read at every start, so a provider that is switched off is not used for new servers.

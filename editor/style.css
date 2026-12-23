@@ -162,3 +162,26 @@
 .ed .ed-sticky-gut{flex-shrink:0;box-sizing:border-box;padding-right:14px;text-align:right;color:var(--muted);opacity:.7}
 .ed .ed-sticky-code{flex:1;overflow:hidden;min-width:0}
 .ed .ed-out-on{color:var(--ext-color)}
+/* struttura del file, in fondo alla barra laterale */
+.ed-outline{flex:0 0 auto;display:flex;flex-direction:column;border-top:1px solid var(--border);max-height:42%;min-height:0}
+.ed-outline:not(.ed-outline-closed){flex-basis:34%}
+.ed-outline-head{display:flex;align-items:center;gap:6px;width:100%;padding:6px 10px;border:0;background:none;color:var(--muted);font:inherit;font-size:11px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;cursor:pointer;text-align:left}
+.ed-outline-head:hover{color:var(--text)}
+.ed-outline-head svg{width:14px;height:14px;transition:transform .15s}
+.ed-outline-closed .ed-outline-head svg{transform:rotate(-90deg)}
+.ed-outline-count{margin-left:auto;font-weight:400;letter-spacing:0}
+.ed-outline-body{display:flex;flex-direction:column;min-height:0;flex:1}
+.ed-outline-closed .ed-outline-body{display:none}
+.ed-outline-filter{margin:0 8px 4px;width:auto;padding:3px 8px;font-size:12px}
+.ed-outline-list{overflow-y:auto;flex:1;padding-bottom:6px}
+.ed-sym{display:flex;align-items:center;gap:6px;width:100%;padding:2px 8px 2px calc(10px + var(--depth,0) * 12px);border:0;background:none;color:var(--text);font:inherit;font-size:12.5px;text-align:left;cursor:pointer;white-space:nowrap}
+.ed-sym:hover{background:var(--hover)}
+.ed-sym.active{background:var(--active, var(--hover));box-shadow:inset 2px 0 0 var(--ext-color)}
+.ed-sym svg{flex:0 0 auto;width:14px;height:14px;opacity:.85}
+.ed-sym-name{overflow:hidden;text-overflow:ellipsis}
+.ed-sym-detail{color:var(--muted);font-size:11.5px;overflow:hidden;text-overflow:ellipsis}
+.ed-sym-class svg,.ed-sym-struct svg,.ed-sym-interface svg{color:#e3b341}
+.ed-sym-method svg,.ed-sym-function svg,.ed-sym-constructor svg{color:#bc8cff}
+.ed-sym-property svg,.ed-sym-field svg{color:#58a6ff}
+.ed-sym-enum svg,.ed-sym-enumMember svg{color:#f0883e}
+.ed-sym-constant svg,.ed-sym-variable svg{color:#79c0ff}

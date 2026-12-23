@@ -256,5 +256,10 @@
   "output.stop": "Ferma lo script",
   "output.restart": "Riavvia lo script",
   "output.exited": "— terminato con codice {code}",
-  "output.removed": "— script fermato"
+  "output.removed": "— script fermato",
+  "outline.title": "Struttura",
+  "outline.filter": "Filtra i simboli…",
+  "outline.noFile": "Apri un file per vederne la struttura",
+  "outline.empty": "Nessun simbolo in questo file",
+  "outline.noMatch": "Nessun simbolo con questo nome"
 }

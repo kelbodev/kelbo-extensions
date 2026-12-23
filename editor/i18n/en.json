@@ -256,5 +256,10 @@
   "output.stop": "Stop the script",
   "output.restart": "Restart the script",
   "output.exited": "— ended with code {code}",
-  "output.removed": "— script stopped"
+  "output.removed": "— script stopped",
+  "outline.title": "Outline",
+  "outline.filter": "Filter symbols…",
+  "outline.noFile": "Open a file to see its outline",
+  "outline.empty": "No symbols in this file",
+  "outline.noMatch": "No symbol with this name"
 }

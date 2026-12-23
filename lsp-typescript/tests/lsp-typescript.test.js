@@ -92,6 +92,9 @@ async function exercise(project) {
   assert.ok(s.capabilities.inlayHint);
   const hints = await req('textDocument/inlayHint', { range: { start: { line: 0, character: 0 }, end: { line: 4, character: 0 } } });
   assert.ok(hints.some(h => h.kind === 'parameter' && /^shapes:?$/.test(h.label.trim()) && h.position.line === 3), JSON.stringify(hints));
+  // struttura del file
+  const shapesSyms = (await post(project, 'request', { server: s.key, path: 'src/main.ts', method: 'textDocument/documentSymbol', params: {} })).json.result;
+  assert.ok(shapesSyms.some(x => x.name === 'sq' && [13, 14].includes(x.kind) && x.children.some(c => c.name === 'area') && Number.isInteger(x.at.line)), JSON.stringify(shapesSyms));
   // dalla definizione, nell'altro file aperto: anche gli import
   const shapes = fs.readFileSync(path.join(dirs[project], 'src', 'shapes.ts'), 'utf8');
   assert.equal((await post(project, 'open', { path: 'src/shapes.ts', content: shapes })).status, 200);

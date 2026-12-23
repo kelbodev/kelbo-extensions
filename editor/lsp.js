@@ -29,7 +29,8 @@ const LANGUAGE_IDS = {
 
 // richieste che il frontend può fare, con i parametri ammessi
 const POSITION_METHODS = new Set(['textDocument/completion', 'textDocument/hover', 'textDocument/signatureHelp', 'textDocument/definition', 'textDocument/typeDefinition', 'textDocument/references', 'textDocument/prepareRename', 'textDocument/rename']);
-const METHODS = new Set([...POSITION_METHODS, 'completionItem/resolve', 'textDocument/inlayHint']);
+const METHODS = new Set([...POSITION_METHODS, 'completionItem/resolve', 'textDocument/inlayHint', 'textDocument/documentSymbol']);
+const MAX_SYMBOLS = 5000;
 const MAX_HINTS = 2000;
 
 function createLsp(ctx, { project, resolve, maxFile }) {
@@ -373,6 +374,8 @@ function createLsp(ctx, { project, resolve, maxFile }) {
     if (method === 'completionItem/resolve') {
       if (!params || typeof params !== 'object' || JSON.stringify(params).length > 200000) throw ctx.error(400, 'lsp_params');
       out = params;
+    } else if (method === 'textDocument/documentSymbol') {
+      out = { textDocument: { uri } };
     } else if (method === 'textDocument/inlayHint') {
       const okPos = q => q && Number.isInteger(q.line) && Number.isInteger(q.character) && q.line >= 0 && q.character >= 0;
       const rg = params.range;
@@ -396,6 +399,7 @@ function createLsp(ctx, { project, resolve, maxFile }) {
     if (['textDocument/definition', 'textDocument/typeDefinition', 'textDocument/references'].includes(method)) result = locations(s.root, result, method === 'textDocument/references');
     else if (method === 'textDocument/rename') result = workspaceEdit(s.root, result);
     else if (method === 'textDocument/inlayHint') result = inlayHints(result);
+    else if (method === 'textDocument/documentSymbol') result = symbols(result, uri);
     res.json({ result });
   }
 
@@ -415,6 +419,39 @@ function createLsp(ctx, { project, resolve, maxFile }) {
       if (withText && where.path && range) out.text = lineOf(where.path, range.start.line);
       return out;
     });
+  }
+  // DocumentSymbol[] (ad albero) o SymbolInformation[] (piatti, con containerName) →
+  // [{ name, detail, kind, range, at, children }]: at è dove si va cliccando
+  function symbols(result, uri) {
+    let budget = MAX_SYMBOLS;
+    const list = Array.isArray(result) ? result : [];
+    const conv = d => ({
+      name: String(d.name ?? '').slice(0, 200), detail: d.detail ? String(d.detail).slice(0, 200) : '',
+      kind: Number(d.kind) || 0, range: d.range, at: (d.selectionRange || d.range).start, children: [],
+    });
+    const ok = d => d && typeof d.name === 'string' && (d.range || d.location?.range);
+    if (list.some(d => d?.location)) {
+      // piatti: un albero dai range che si contengono
+      const flat = list.filter(d => ok(d) && (!d.location.uri || d.location.uri === uri)).slice(0, MAX_SYMBOLS)
+        .map(d => conv({ ...d, range: d.location.range }));
+      const before = (a, b) => a.line < b.line || (a.line === b.line && a.character <= b.character);
+      const cmp = (p, q) => p.line - q.line || p.character - q.character;
+      flat.sort((a, b) => cmp(a.range.start, b.range.start) || cmp(b.range.end, a.range.end)); // a parità di inizio, prima il più grande
+      const roots = [], stack = [];
+      for (const n of flat) {
+        while (stack.length && !before(n.range.end, stack[stack.length - 1].range.end)) stack.pop();
+        (stack.length ? stack[stack.length - 1].children : roots).push(n);
+        stack.push(n);
+      }
+      return roots;
+    }
+    const walk = arr => (Array.isArray(arr) ? arr : []).filter(ok).flatMap(d => {
+      if (budget-- <= 0) return [];
+      const n = conv(d);
+      n.children = walk(d.children);
+      return [n];
+    });
+    return walk(list);
   }
   // InlayHint[] → [{ position, label, kind, left, right }] (label: testo, anche se il server lo dà a pezzi)
   function inlayHints(result) {
@@ -506,6 +543,7 @@ const CLIENT_CAPABILITIES = {
     publishDiagnostics: { relatedInformation: false, versionSupport: false },
     diagnostic: { dynamicRegistration: false, relatedDocumentSupport: false },
     inlayHint: { dynamicRegistration: false },
+    documentSymbol: { dynamicRegistration: false, hierarchicalDocumentSymbolSupport: true },
   },
   window: { workDoneProgress: false },
 };
@@ -523,6 +561,7 @@ function capabilitiesOf(c) {
     rename: on(c.renameProvider),
     prepareRename: !!(c.renameProvider && typeof c.renameProvider === 'object' && c.renameProvider.prepareProvider),
     inlayHint: !!c.inlayHintProvider,
+    documentSymbol: !!c.documentSymbolProvider,
   };
 }
 
