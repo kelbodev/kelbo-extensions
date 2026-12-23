@@ -1231,9 +1231,14 @@ export default {
     let CM = null, cmFailed = false;
     // la versione nell'indirizzo: dopo un aggiornamento il browser non usa il bundle vecchio in cache
     import(`/api/ext/editor/vendor/codemirror.js?v=${encodeURIComponent(ctx.meta?.version || '')}`).then(m => {
-      CM = m;
-      cfg = { lang: new CM.Compartment(), indent: new CM.Compartment(), readOnly: new CM.Compartment(), lint: new CM.Compartment(), phrases: new CM.Compartment() };
-      baseExtensions = buildBase();
+      // CM solo quando tutto è pronto: se la preparazione fallisce l'editor dice che CodeMirror non
+      // è partito, invece di provare a creare ogni file senza le estensioni di base
+      const prev = CM;
+      try {
+        CM = m;
+        cfg = { lang: new CM.Compartment(), indent: new CM.Compartment(), readOnly: new CM.Compartment(), lint: new CM.Compartment(), phrases: new CM.Compartment() };
+        baseExtensions = buildBase();
+      } catch (e) { CM = prev; cfg = null; baseExtensions = null; throw e; }
       for (const tb of tabs) if (tb.kind === 'text') ensureState(tb);
       renderEditor(); renderTabs();
     }).catch(e => { console.error('[editor] CodeMirror', e); cmFailed = true; renderEditor(); });
