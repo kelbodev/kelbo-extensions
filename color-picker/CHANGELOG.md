@@ -4,6 +4,8 @@ All notable changes to the `color-picker` extension. The format follows [Keep a 
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-23
+
 ### Added
 - **Color asked by another extension**: opened with `{ color, use: { from, token, label } }` (the Editor does it with *Open in the Color picker* on a color of a style sheet) it shows *Pick the color for …* with a **Use** button, which sends the color back with the bus event `color-picker:use` (`{ token, color }`, `color: null` when cancelled) and returns to that section.
 
