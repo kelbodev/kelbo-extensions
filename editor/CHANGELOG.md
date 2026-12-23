@@ -4,6 +4,8 @@ All notable changes to the `editor` extension. The format follows [Keep a Change
 
 ## [Unreleased]
 
+## [2.1.1] - 2026-12-23
+
 ### Fixed
 - After an update the browser could keep the previous CodeMirror bundle in its cache for a day, and the editor did not start (`CM.hoverTooltip is not a function`): the bundle address now carries the extension version.
 - When CodeMirror could not be prepared (as with that old bundle) every file opened showed *Cannot read properties of null (reading 'extension')*; now the editor says it did not load and asks to reload the page.
