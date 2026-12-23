@@ -365,5 +365,15 @@
     "one": "1 sostituzione fatta",
     "other": "{count} sostituzioni fatte"
   },
-  "replace.errors": "Non modificati: {files}"
+  "replace.errors": "Non modificati: {files}",
+  "errors.bad_sha": "Identificativo del commit non valido",
+  "errors.no_commit": "Commit {sha} non trovato",
+  "blame.uncommitted": "Non ancora nel commit",
+  "blame.uncommittedTitle": "Riga cambiata dopo l'ultimo commit (anche non salvata)",
+  "blame.title": "Commit {sha} del {date}: clic per i dettagli",
+  "blame.commitTitle": "Commit {sha}",
+  "blame.copySha": "Copia l'identificativo",
+  "blame.copied": "Identificativo del commit copiato",
+  "menu.showBlame": "Mostra l'autore della riga",
+  "menu.hideBlame": "Nascondi l'autore della riga"
 }

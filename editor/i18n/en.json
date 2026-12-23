@@ -365,5 +365,15 @@
     "one": "1 replacement made",
     "other": "{count} replacements made"
   },
-  "replace.errors": "Not changed: {files}"
+  "replace.errors": "Not changed: {files}",
+  "errors.bad_sha": "Invalid commit id",
+  "errors.no_commit": "Commit {sha} not found",
+  "blame.uncommitted": "Not committed yet",
+  "blame.uncommittedTitle": "Line changed after the last commit (also unsaved)",
+  "blame.title": "Commit {sha} of {date}: click for the details",
+  "blame.commitTitle": "Commit {sha}",
+  "blame.copySha": "Copy the id",
+  "blame.copied": "Commit id copied",
+  "menu.showBlame": "Show the author of the line",
+  "menu.hideBlame": "Hide the author of the line"
 }

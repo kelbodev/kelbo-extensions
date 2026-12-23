@@ -236,6 +236,8 @@ export default {
       rename: body => guarded(() => ctx.api.post(`/projects/${encodeURIComponent(projectId)}/rename`, body), true),
       remove: file => guarded(() => ctx.api.del(`/projects/${encodeURIComponent(projectId)}/entries?path=${encodeURIComponent(file)}`), true),
       files: () => guarded(() => ctx.api.get(`/projects/${encodeURIComponent(projectId)}/files`), true),
+      blame: body => guarded(() => ctx.api.post(`/projects/${encodeURIComponent(projectId)}/blame`, body), false),
+      commit: sha => guarded(() => ctx.api.get(`/projects/${encodeURIComponent(projectId)}/commit?sha=${encodeURIComponent(sha)}`)),
       replace: body => guarded(() => ctx.api.post(`/projects/${encodeURIComponent(projectId)}/replace`, body)),
       search: body => guarded(() => ctx.api.post(`/projects/${encodeURIComponent(projectId)}/search`, body), true),
       format: body => guarded(() => ctx.api.post(`/projects/${encodeURIComponent(projectId)}/format`, body), true),
@@ -1860,6 +1862,102 @@ export default {
 
     // ---- marcatori ▶ nel margine (rotte e richieste dei file .http) ----
     let setRunMarks = null, runField = null, RunMarker = null;
+    // ---- autore della riga (git blame) ----
+    // accanto alla riga del cursore: autore, quando, messaggio del commit; un clic mostra il commit.
+    // Calcolato sul testo dell'editor (le righe cambiate e non salvate risultano non nel commit)
+    const BLAME_STORE = 'kelbo.editor.blame';
+    const gitOn = () => !!gitInfo?.repo;
+    let blameOn = localStorage.getItem(BLAME_STORE) !== '0';
+    let setBlame = null, blameField = null, BlameWidget = null, blameTimer = null, blameLineTimer = null, blameSeq = 0;
+    function blameExtensions() {
+      setBlame = CM.StateEffect.define();
+      BlameWidget = class extends CM.WidgetType {
+        constructor(c) { super(); this.c = c; }
+        eq(o) { return o.c === this.c; }
+        toDOM() {
+          const s = document.createElement('span');
+          s.className = 'ed-blame';
+          s.dataset.blame = this.c.sha;
+          const c = this.c;
+          s.textContent = c.uncommitted ? t('blame.uncommitted') : `${c.author || '?'}, ${fmt.relative(c.time)} · ${c.summary || ''}`;
+          s.title = c.uncommitted ? t('blame.uncommittedTitle') : t('blame.title', { sha: c.sha.slice(0, 8), date: fmt.date(c.time) });
+          return s;
+        }
+        ignoreEvent() { return false; }
+      };
+      blameField = CM.StateField.define({
+        create: () => CM.Decoration.none,
+        update(v, tr) {
+          for (const e of tr.effects) if (e.is(setBlame)) return e.value;
+          return tr.docChanged ? CM.Decoration.none : v;
+        },
+        provide: f => CM.EditorView.decorations.from(f),
+      });
+      return [blameField, CM.EditorView.domEventHandlers({
+        mousedown(e) {
+          const b = e.target.closest?.('[data-blame]');
+          if (!b) return false;
+          e.preventDefault();
+          if (!/^0+$/.test(b.dataset.blame)) showCommit(b.dataset.blame);
+          return true;
+        },
+      })];
+    }
+    // dati del blame della scheda per il testo attuale (chiesti di nuovo poco dopo le modifiche)
+    async function loadBlame(tab, view) {
+      const doc = view.state.doc;
+      if (tab.blame?.doc === doc || tab.blame?.loading === doc) return;
+      tab.blame = { ...(tab.blame || {}), loading: doc };
+      const seq = ++blameSeq;
+      let r = null;
+      try { r = await api.blame({ path: tab.path, content: diskText(tab, doc.toString()) }); } catch { r = null; }
+      if (seq !== blameSeq && tab.blame?.loading !== doc) return;
+      tab.blame = { doc, data: r?.tracked ? r : null };
+      if (editor?.tab === tab && editor.view.state.doc === doc) showBlameLine(editor.view);
+    }
+    function showBlameLine(view) {
+      const tab = editor?.tab;
+      if (!blameField || !tab || editor.view !== view) return;
+      const data = blameOn && tab.blame?.doc === view.state.doc ? tab.blame.data : null;
+      const sel = view.state.selection.main;
+      const line = view.state.doc.lineAt(sel.head);
+      const c = data && sel.empty ? data.commits[data.lines[line.number - 1]] : null;
+      const cur = view.state.field(blameField).size ? view.state.field(blameField) : null;
+      const next = c ? CM.Decoration.set([CM.Decoration.widget({ widget: new BlameWidget(c), side: 1 }).range(line.to)]) : CM.Decoration.none;
+      if (!c && !cur) return;
+      view.dispatch({ effects: setBlame.of(next) });
+    }
+    function blameAfter(u) {
+      if (!blameOn || !editor || !gitOn()) return;
+      const { tab, view } = editor;
+      // dopo una modifica si aspetta che si smetta di scrivere; gli altri aggiornamenti (lint, suggerimenti…)
+      // non rimandano una richiesta già in attesa
+      if (u.docChanged || (!blameTimer && (!tab.blame || tab.blame.doc !== view.state.doc))) {
+        clearTimeout(blameTimer);
+        blameTimer = setTimeout(() => { blameTimer = null; if (editor?.view === view) loadBlame(tab, view); }, u.docChanged ? 1200 : 200);
+      }
+      if (u.selectionSet || u.docChanged) { clearTimeout(blameLineTimer); blameLineTimer = setTimeout(() => { if (editor?.view === view) showBlameLine(view); }, 120); }
+    }
+    function toggleBlame() {
+      blameOn = !blameOn;
+      localStorage.setItem(BLAME_STORE, blameOn ? '1' : '0');
+      if (editor) { if (blameOn) { editor.tab.blame = null; loadBlame(editor.tab, editor.view); } else showBlameLine(editor.view); }
+    }
+    async function showCommit(sha) {
+      let c;
+      try { c = await api.commit(sha); } catch (e) { if (!e.vault) toast(e.message, 'error'); return; }
+      const [subject, ...rest] = c.message.split('\n');
+      ctx.ui.openModal(t('blame.commitTitle', { sha: c.sha.slice(0, 8) }), `<div class="ed-commit">
+          <p class="ed-commit-subject">${esc(subject)}</p>
+          ${rest.join('\n').trim() ? `<pre class="ed-commit-body">${esc(rest.join('\n').trim())}</pre>` : ''}
+          <p class="ed-commit-meta">${icon('user')} ${esc(c.author)}${c.email ? ` &lt;${esc(c.email)}&gt;` : ''} · ${icon('clock')} ${esc(fmt.date(c.time))}</p>
+          <p class="ed-commit-meta"><code>${esc(c.sha)}</code> <button type="button" class="btn btn-ghost btn-sm" data-copy-sha="${esc(c.sha)}">${icon('copy')} ${esc(t('blame.copySha'))}</button></p>
+          ${c.stat ? `<pre class="ed-commit-stat">${esc(c.stat)}</pre>` : ''}
+        </div>`, `<button class="btn btn-ghost" onclick="UI.closeModal()">${esc(ctx.ui.t('core.action.close'))}</button>`);
+      document.querySelector('.ed-commit')?.closest('.modal')?.classList.add('modal-wide');
+      document.querySelector('[data-copy-sha]')?.addEventListener('click', e => navigator.clipboard?.writeText(e.currentTarget.dataset.copySha).then(() => toast(t('blame.copied'), 'success'), () => {}));
+    }
+
     function runExtensions() {
       setRunMarks = CM.StateEffect.define();
       runField = CM.StateField.define({
@@ -2343,6 +2441,7 @@ export default {
         { label: t(stickyOn ? 'menu.hideSticky' : 'menu.showSticky'), icon: stickyOn ? 'pin-off' : 'pin', action: toggleSticky },
         ...(CM.showMinimap ? [{ label: t(minimapOn ? 'menu.hideMinimap' : 'menu.showMinimap'), icon: 'map', action: toggleMinimap }] : []),
         ...(readyServers(tab, 'inlayHint').length ? [ { label: t(hintsOn ? 'menu.hideHints' : 'menu.showHints'), icon: hintsOn ? 'eye-off' : 'eye', action: toggleHints }] : []),
+        ...(gitOn() ? [{ label: t(blameOn ? 'menu.hideBlame' : 'menu.showBlame'), icon: blameOn ? 'user-x' : 'user-round-search', action: toggleBlame }] : []),
       );
       ctx.ui.contextMenu(e.clientX, e.clientY, items);
       return true;
@@ -2618,6 +2717,7 @@ export default {
         CM.search({ top: true, createPanel: view => createFindPanel(view) }),
         CM.keymap.of([...CM.closeBracketsKeymap, ...keys, ...CM.defaultKeymap, ...CM.historyKeymap, ...CM.foldKeymap, ...CM.completionKeymap, ...CM.lintKeymap]),
         editorTheme(),
+        blameExtensions(),
         CM.EditorView.updateListener.of(onUpdate),
       ];
     }
@@ -2688,7 +2788,7 @@ export default {
       ensureHead(tab);
       computeChanges();
       applyRunMarks();
-      if (tab.lang !== 'http') refreshRoutes();
+      if (tab.lang !== 'http') refreshRoutes(); blameAfter({ docChanged: false, selectionSet: true });
       if (tab.languageServer) { lspOpen(tab); scheduleHints(150); }
       scheduleOutline(120);
     }
@@ -2715,6 +2815,7 @@ export default {
       if (hintsField && (u.docChanged || u.viewportChanged)) scheduleHints(u.docChanged ? 600 : 250);
       if (outlineOpen) { if (u.docChanged) scheduleOutline(900); else if (u.selectionSet) queueOutlineMark(); }
       if (signatureField) signatureAfter(u);
+      blameAfter(u);
       if (u.docChanged || u.selectionSet) { queueStatus(); if (find.open) queueFindCount(); }
       else if (u.transactions.some(tr => tr.effects.length)) { queueStatus(); if (find.open) queueFindCount(); }
     }

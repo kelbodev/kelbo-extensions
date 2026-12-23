@@ -55,6 +55,16 @@
       },
       {
         "method": "POST",
+        "path": "/projects/:id/blame",
+        "handler": "blame"
+      },
+      {
+        "method": "GET",
+        "path": "/projects/:id/commit",
+        "handler": "commitInfo"
+      },
+      {
+        "method": "POST",
         "path": "/projects/:id/search",
         "handler": "search"
       },

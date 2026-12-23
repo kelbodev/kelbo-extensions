@@ -252,6 +252,66 @@ module.exports = function createEditor(ctx) {
     res.json({ tracked: true, content });
   }
 
+  // POST { path, content }: chi ha scritto ogni riga (git blame sul testo dell'editor, anche non
+  // salvato: le righe cambiate risultano non ancora nel commit). { tracked, commits: [{ sha, author,
+  // email, time, summary, uncommitted? }], lines: [indice in commits per ogni riga] }
+  function blame(req, res) {
+    const p = project(req.params.id);
+    const { path: rel, content } = req.body || {};
+    if (typeof content !== 'string') throw ctx.error(400, 'bad_content');
+    if (Buffer.byteLength(content) > MAX_FILE) throw ctx.error(413, 'too_large', { limit: MAX_FILE });
+    const r = resolve(p, rel);
+    const { root } = resolve(p, '');
+    return new Promise(done => {
+      const child = spawn('git', ['-c', 'core.quotepath=off', '--no-optional-locks', 'blame', '--porcelain', '--contents', '-', '--', r.rel], { cwd: root, windowsHide: true });
+      let out = '', err = '';
+      const timer = setTimeout(() => child.kill(), 20000);
+      child.stdout.setEncoding('utf8').on('data', d => { out += d; if (out.length > 64 * 1024 * 1024) child.kill(); });
+      child.stderr.setEncoding('utf8').on('data', d => { err += d; });
+      child.on('error', () => { clearTimeout(timer); done(res.json({ tracked: false })); });
+      child.on('close', code => {
+        clearTimeout(timer);
+        if (code !== 0) return done(res.json({ tracked: false, ...(/not a git repository/i.test(err) ? {} : { reason: err.split('\n')[0].slice(0, 300) }) }));
+        const commits = [], index = new Map(), lines = [];
+        let cur = null;
+        for (const line of out.split('\n')) {
+          if (line.startsWith('\t')) { lines.push(index.get(cur)); continue; }
+          const h = /^([0-9a-f]{40}) \d+ \d+/.exec(line);
+          if (h) {
+            cur = h[1];
+            if (!index.has(cur)) { index.set(cur, commits.length); commits.push({ sha: cur, ...(/^0+$/.test(cur) ? { uncommitted: true } : {}) }); }
+            continue;
+          }
+          const c = commits[index.get(cur)];
+          if (!c) continue;
+          const sp = line.indexOf(' ');
+          const k = sp < 0 ? line : line.slice(0, sp), v = sp < 0 ? '' : line.slice(sp + 1);
+          if (k === 'author') c.author = v.slice(0, 200);
+          else if (k === 'author-mail') c.email = v.replace(/^<|>$/g, '').slice(0, 200);
+          else if (k === 'author-time') c.time = Number(v) * 1000;
+          else if (k === 'summary') c.summary = v.slice(0, 500);
+        }
+        // righe non ancora nel commit: git ci mette "External file (--contents)", testo suo
+        for (const c of commits) if (c.uncommitted) { delete c.author; delete c.email; delete c.summary; delete c.time; }
+        done(res.json({ tracked: true, commits, lines }));
+      });
+      child.stdin.on('error', () => {});
+      child.stdin.end(content);
+    });
+  }
+
+  // GET ?sha=: messaggio completo e file cambiati di un commit (per il blame)
+  async function commitInfo(req, res) {
+    const p = project(req.params.id);
+    const { root } = resolve(p, '');
+    const sha = String(req.query.sha || '');
+    if (!/^[0-9a-f]{7,40}$/.test(sha)) throw ctx.error(400, 'bad_sha');
+    const out = await git(root, ['show', '--no-color', '--format=%H%x00%an%x00%ae%x00%at%x00%B%x00', '--stat=200', '--no-renames', sha]);
+    if (out === null) throw ctx.error(404, 'no_commit', { sha });
+    const [hash, author, email, time, body, stat = ''] = out.split('\0');
+    res.json({ sha: hash, author, email, time: Number(time) * 1000, message: body.trim().slice(0, 20000), stat: stat.trim().split('\n').slice(0, 200).join('\n') });
+  }
+
   // ---- elenco dei file, ricerca, percorsi dalle uscite, formattazione ----
 
   // File del progetto (percorsi relativi): con git quelli tracciati e i nuovi non ignorati,
@@ -489,5 +549,5 @@ module.exports = function createEditor(ctx) {
   lsp = createLsp(ctx, { project, resolve, maxFile: MAX_FILE });
   const lspHandlers = Object.fromEntries(Object.entries(lsp.handlers).map(([k, fn]) => [k, locked(fn)]));
 
-  return { handlers: { tree: locked(tree), readFile: locked(readFile), writeFile: locked(writeFile), create: locked(create), rename: locked(rename), remove: locked(remove), gitStatus: locked(gitStatus), headFile: locked(headFile), phpRoutes: locked(phpRoutes), files: locked(files), search: locked(search), replace: locked(replace), locate: locked(locate), format: locked(format), lint: locked(lint), codemirror, ...lspHandlers }, shutdown: () => lsp.shutdown() };
+  return { handlers: { tree: locked(tree), readFile: locked(readFile), writeFile: locked(writeFile), create: locked(create), rename: locked(rename), remove: locked(remove), gitStatus: locked(gitStatus), blame: locked(blame), commitInfo: locked(commitInfo), headFile: locked(headFile), phpRoutes: locked(phpRoutes), files: locked(files), search: locked(search), replace: locked(replace), locate: locked(locate), format: locked(format), lint: locked(lint), codemirror, ...lspHandlers }, shutdown: () => lsp.shutdown() };
 };

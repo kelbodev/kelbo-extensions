@@ -424,3 +424,22 @@ test('sostituisci nel progetto: gruppi, esclusioni, a capo del file, percorsi fu
     assert.equal((await api('POST', '/projects/app/replace', { ...q, regex: true, q: '(', replace: 'x', files: [{ path: 'rep/b.js' }] })).status, 400);
   } finally { fs.rmSync(at('rep'), { recursive: true, force: true }); }
 });
+
+test('git blame: sul testo dell\'editor, nel progetto sottocartella del repository; dettagli del commit', async () => {
+  let r = await api('POST', '/projects/web/blame', { path: 'src/a.js', content: 'uno\nDUE nuova\ntre\n' });
+  assert.equal(r.status, 200, r.text);
+  assert.equal(r.json.tracked, true);
+  const [l1, l2, l3] = r.json.lines.map(i => r.json.commits[i]);
+  assert.equal(l1.author, 'Test'); assert.equal(l1.summary, 'primo'); assert.equal(l1.sha, l3.sha);
+  assert.ok(Number.isFinite(l1.time));
+  assert.deepEqual(l2, { sha: '0'.repeat(40), uncommitted: true });
+  r = await api('GET', `/projects/web/commit?sha=${l1.sha}`);
+  assert.equal(r.status, 200, r.text);
+  assert.equal(r.json.message, 'primo');
+  assert.match(r.json.stat, /web\/src\/a\.js/);
+  assert.equal((await api('GET', '/projects/web/commit?sha=--help')).status, 400);
+  // file nuovo, o progetto senza repository: niente blame
+  assert.equal((await api('POST', '/projects/web/blame', { path: 'src/new.js', content: 'n\n' })).json.tracked, false);
+  assert.equal((await api('POST', '/projects/app/blame', { path: 'README.md', content: '# app\n' })).json.tracked, false);
+  assert.equal((await api('POST', '/projects/web/blame', { path: '../root.txt', content: '' })).status, 400);
+});

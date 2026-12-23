@@ -250,3 +250,10 @@
 .ed-hit-text del{background:color-mix(in srgb,#ef4444 25%,transparent);text-decoration:line-through;color:inherit}
 .ed-hit-text ins{background:color-mix(in srgb,#22c55e 25%,transparent);text-decoration:none;color:inherit}
 .ed-hit-skipped .ed-hit{opacity:.45}
+/* autore della riga (git blame) */
+.ed .ed-blame{margin-inline-start:2.5em;color:var(--muted);opacity:.55;font-style:italic;font-size:.92em;cursor:pointer;white-space:pre;user-select:none}
+.ed .ed-blame:hover{opacity:1;text-decoration:underline}
+.ed-commit-subject{font-weight:600;margin:0 0 8px}
+.ed-commit-body,.ed-commit-stat{white-space:pre-wrap;font-size:12px;background:var(--surface2);padding:8px 10px;border-radius:6px;max-height:40vh;overflow:auto}
+.ed-commit-meta{display:flex;align-items:center;gap:6px;color:var(--muted);font-size:12.5px;margin:6px 0}
+.ed-commit-meta svg{width:13px;height:13px}
