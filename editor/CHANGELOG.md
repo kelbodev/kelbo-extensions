@@ -4,6 +4,8 @@ All notable changes to the `editor` extension. The format follows [Keep a Change
 
 ## [Unreleased]
 
+## [2.3.0] - 2026-12-23
+
 ### Added
 - **Enclosing blocks stay at the top while scrolling** (sticky scroll): the opening lines of the class, function, loops and conditions that contain the first visible line, with their line number and colours; click one to go there. From the syntax tree, so for every language with a parser (JavaScript, TypeScript, PHP, Python, CSS, HTML…), not only with a language server. It can be switched off from the context menu (remembered in the browser).
 
