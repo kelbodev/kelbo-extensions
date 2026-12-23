@@ -301,3 +301,7 @@
 .ed-color-pop [data-color-text]{width:190px;font-family:var(--mono,monospace);font-size:12px}
 .ed-color-pop .ed-bad{border-color:var(--danger)}
 .ed .ed-disk-changed{color:var(--warning,#d29922)}
+/* riquadri degli add-on nel pannello in basso */
+.ed .ed-pane-icon{display:inline-flex;color:var(--muted)}
+.ed .ed-pane-icon svg{width:14px;height:14px}
+.ed .ed-pane-raw{overflow:hidden;position:relative}

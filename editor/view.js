@@ -2179,6 +2179,78 @@ export default {
       view.focus();
     });
 
+    // ---- add-on: pulsanti della barra di stato, voci del menu del codice, riquadri del pannello ----
+    const statusActions = [], codeActions = [];
+    const safe = fn => { try { return fn(); } catch (e) { console.error(e); return undefined; } };
+    const safeRun = fn => { try { const r = fn(); r?.catch?.(e => { console.error(e); toast(e.message, 'error'); }); } catch (e) { console.error(e); toast(e.message, 'error'); } };
+    const labelOf = (v, target) => String((typeof v === 'function' ? safe(() => v(target)) : v) ?? '');
+    function addAction(list, a) {
+      if (!a || typeof a.id !== 'string' || typeof a.run !== 'function') throw new Error('editor: an action needs { id, run }');
+      const i = list.findIndex(x => x.id === a.id);
+      if (i >= 0) list.splice(i, 1, a); else list.push(a);
+    }
+    const addonItems = (list, target) => list.map((a, i) => ({ a, i, target })).filter(({ a }) => !a.when || safe(() => a.when(target)));
+    function addonTarget() {
+      const tab = tabs[current];
+      if (!tab || !projectId) return projectId ? { project: projectId, path: null } : null;
+      const out = { project: projectId, path: tab.path, dirty: dirty(tab), lang: tab.lang || null };
+      if (editor?.tab === tab) {
+        const st = editor.view.state, sel = st.selection.main, line = st.doc.lineAt(sel.head);
+        out.line = line.number; out.column = sel.head - line.from + 1;
+        if (!sel.empty) {
+          const a = st.doc.lineAt(sel.from), z = st.doc.lineAt(sel.to);
+          // selezione che finisce all'inizio di una riga: quella riga non c'entra
+          const endLine = sel.to === z.from && z.number > a.number ? z.number - 1 : z.number;
+          out.selection = { start: a.number, end: endLine, text: st.sliceDoc(sel.from, sel.to).slice(0, 100000) };
+        }
+      }
+      return out;
+    }
+    // riquadro nel pannello in basso: { id, title, icon } → { body, title(text), actions(list), show(), close(), open, onClose(fn), onResize(fn) }
+    const addonPanes = new Map();
+    function addonPane({ id, title = '', icon: ic = null } = {}) {
+      if (typeof id !== 'string' || !/^[a-z0-9-]{1,40}$/.test(id)) throw new Error('editor: dockPane needs an id');
+      if (addonPanes.has(id)) return addonPanes.get(id);
+      const el = document.createElement('section');
+      el.className = 'ed-pane ed-pane-addon';
+      el.dataset.pane = `addon-${id}`;
+      el.hidden = true;
+      el.innerHTML = `<div class="ed-pane-head">${ic ? `<span class="ed-pane-icon">${icon(ic)}</span>` : ''}<span class="ed-pane-title" data-role="pane-title"></span>
+          <span class="ed-pane-actions" data-role="pane-actions"></span>
+          <button type="button" class="btn btn-ghost btn-sm" data-pane-act="close" title="${esc(t('dock.close'))}" aria-label="${esc(t('dock.close'))}">${icon('x')}</button></div>
+        <div class="ed-pane-body ed-pane-raw" data-role="pane-body"></div>`;
+      dockEl.appendChild(el);
+      const closers = [], resizers = [];
+      const body = el.querySelector('[data-role="pane-body"]');
+      const ro = new ResizeObserver(() => { if (!el.hidden) for (const fn of resizers) safe(fn); });
+      ro.observe(body);
+      const pane = {
+        body,
+        get open() { return !el.hidden; },
+        title(text) { el.querySelector('[data-role="pane-title"]').textContent = String(text ?? ''); },
+        actions(list = []) {
+          el.querySelector('[data-role="pane-actions"]').replaceChildren(...list.map(a => {
+            const b = document.createElement('button');
+            b.type = 'button';
+            b.className = `btn btn-sm ${a.cls || 'btn-ghost'}`;
+            b.innerHTML = `${a.icon ? icon(a.icon) : ''}${a.icon && a.label ? ' ' : ''}${a.label ? esc(a.label) : ''}`;
+            if (a.title) { b.title = a.title; b.setAttribute('aria-label', a.title); }
+            b.disabled = !!a.disabled;
+            b.addEventListener('click', ev => { const r = b.getBoundingClientRect(); safeRun(() => a.action?.({ x: r.left, y: r.bottom + 2, event: ev })); });
+            return b;
+          }));
+        },
+        show() { if (el.hidden) { el.hidden = false; syncDock(); } },
+        close() { if (el.hidden) return; el.hidden = true; syncDock(); for (const fn of closers) safe(fn); editor?.view.focus(); },
+        onClose(fn) { if (typeof fn === 'function') closers.push(fn); },
+        onResize(fn) { if (typeof fn === 'function') resizers.push(fn); },
+      };
+      pane.title(title);
+      el.querySelector('[data-pane-act="close"]').addEventListener('click', () => pane.close());
+      addonPanes.set(id, pane);
+      return pane;
+    }
+
     // ---- anteprima accanto al codice: Markdown qui, gli altri tipi dagli add-on (punto "preview") ----
     // previewer: { id, label, icon?, matches({ path, lang, text }), mount(el, { path, text, project, open }) →
     // { update(text), destroy() } }. Uno per scheda; il testo arriva mentre si scrive (poco dopo)
@@ -2888,6 +2960,8 @@ export default {
         );
       }
       if (can('codeAction') || tab.linter) items.push({ label: t('menu.quickFix'), icon: 'lightbulb', disabled: readOnly, action: () => quickFix(view) }, 'separator');
+      const extra = addonItems(codeActions, addonTarget());
+      if (extra.length) items.push(...extra.map(({ a, target }) => ({ label: labelOf(a.label, target), icon: a.icon, action: () => safeRun(() => a.run(target)) })), 'separator');
       items.push(
         { label: t('menu.cut'), icon: 'scissors', disabled: !hasSel || readOnly, action: async () => { try { await navigator.clipboard.writeText(selected()); view.dispatch(view.state.replaceSelection(''), { userEvent: 'delete.cut' }); } catch { toast(t('menu.clipboardDenied'), 'error'); } view.focus(); } },
         { label: t('menu.copy'), icon: 'copy', disabled: !hasSel, action: async () => { try { await navigator.clipboard.writeText(selected()); } catch { toast(t('menu.clipboardDenied'), 'error'); } view.focus(); } },
@@ -4079,7 +4153,8 @@ export default {
         pos: `<span>${esc(pos)}</span>
         <span>${esc(lines)}</span>
         <span>${esc(lang || t('editor.plain'))}</span>`,
-        actions: `${previewerOf(tab) ? `<button class="btn btn-ghost btn-sm ${tab.preview ? 'ed-out-on' : ''}" data-ed="preview" title="${esc(t('preview.toggle'))} (${esc(isMac ? '⌘⇧V' : 'Ctrl+Shift+V')})" aria-label="${esc(t('preview.toggle'))}">${icon('eye')} ${esc(t('preview.button'))}</button>` : ''}
+        actions: `${addonItems(statusActions, addonTarget()).map(({ a, i, target }) => `<button class="btn btn-ghost btn-sm ${safe(() => a.active?.(target)) ? 'ed-out-on' : ''}" data-ed="addon" data-addon="${i}" title="${esc(labelOf(a.title ?? a.label, target))}" aria-label="${esc(labelOf(a.title ?? a.label, target))}">${icon(a.icon || 'circle')}${a.label ? ` ${esc(labelOf(a.label, target))}` : ''}</button>`).join('')}
+        ${previewerOf(tab) ? `<button class="btn btn-ghost btn-sm ${tab.preview ? 'ed-out-on' : ''}" data-ed="preview" title="${esc(t('preview.toggle'))} (${esc(isMac ? '⌘⇧V' : 'Ctrl+Shift+V')})" aria-label="${esc(t('preview.toggle'))}">${icon('eye')} ${esc(t('preview.button'))}</button>` : ''}
         ${canDiff(tab.path) ? `<button class="btn btn-ghost btn-sm" data-ed="diff" title="${esc(t('diff.title'))}">${icon('git-compare')} ${esc(t('diff.button'))}</button>` : ''}
         ${tab.formatter && tab.writable ? `<button class="btn btn-ghost btn-sm" data-ed="format" title="${esc(t('format.title'))}">${icon('wand-sparkles')} ${esc(t('format.button'))}</button>` : ''}
         ${httpOn() && lastHttp?.request ? `<button class="btn btn-ghost btn-sm ${httpSending ? 'ed-out-on' : ''}" data-ed="http-last" title="${esc(t('http.rerun', { call: callTitle(lastHttp) }))}" aria-label="${esc(t('http.rerun', { call: callTitle(lastHttp) }))}">${icon('send')}</button><button class="btn btn-ghost btn-sm" data-ed="http-edit" title="${esc(t('http.editSend'))}" aria-label="${esc(t('http.editSend'))}">${icon('pencil')}</button>` : ''}
@@ -4098,6 +4173,10 @@ export default {
       else if (a === 'reload') reloadFromDisk(tab);
       else if (a === 'diff') openDiff(tab.path);
       else if (a === 'preview') openPreview(tab, !tab.preview);
+      else if (a === 'addon') {
+        const b = e.target.closest('[data-ed]'), act = statusActions[Number(b.dataset.addon)], r = b.getBoundingClientRect();
+        if (act) safeRun(() => act.run(addonTarget(), { x: r.left, y: r.top, bottom: r.bottom }));
+      }
       else if (a === 'format') formatTab(tab);
       else if (a === 'keys') showKeys();
       else if (a === 'sqldb') { const r = e.target.closest('[data-ed]').getBoundingClientRect(); sqlDbMenu(r.left, r.top); }
@@ -4121,6 +4200,16 @@ export default {
     ctx.addons?.activate({
       version: ctx.meta?.version,
       // previewer: { id, label (testo o () → testo), icon?, matches({ path, lang, text }), mount(el, { path, text, project, open }) → { update(text), destroy() } }
+      // punto actions: pulsanti nella barra di stato e voci nel menu del codice
+      // action: { id, icon, label?, title?, when?(target), active?(target), run(target, anchor) } (label e title: testo o target → testo)
+      addStatusAction(a) { addAction(statusActions, a); queueStatus(); },
+      addCodeAction(a) { addAction(codeActions, a); },
+      // file, posizione e selezione della scheda attiva (o null)
+      target: () => addonTarget(),
+      // barra di stato da ridisegnare (lo stato di un pulsante è cambiato)
+      refresh: () => queueStatus(),
+      // punto dock: un riquadro nel pannello sotto il codice, accanto all'output e alla risposta HTTP
+      dockPane: opts => addonPane(opts),
       addPreview(p) {
         if (!p || typeof p.id !== 'string' || typeof p.matches !== 'function' || typeof p.mount !== 'function') throw new Error('editor: addPreview needs { id, matches, mount }');
         const i = previewers.findIndex(x => x.id === p.id);
