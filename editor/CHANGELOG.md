@@ -4,6 +4,15 @@ All notable changes to the `editor` extension. The format follows [Keep a Change
 
 ## [Unreleased]
 
+### Added
+- **Quick fixes and code actions** (Ctrl/⌘+., the problem tooltip, the context menu): the language servers' fixes and refactorings (add the missing import, extract to a function or a constant, organize imports…) and the ESLint fixes and suggestions of the line, plus *Fix all ESLint problems* of the file. Actions with a command run on the server (only the commands it declares or proposed); see LSP.md.
+- **Replace in project**: a replace field under the project search, with the preview of each change, a button to skip single hits and *Replace in this file* / *Replace all* after a confirmation. Regular expressions use `$1`, `$<name>`, `$&`; unsaved open tabs are changed in the tab (and stay to be saved), the other files on disk.
+- **Author of the line** (git blame): next to the line of the cursor, author, how long ago and the message of its commit, computed on the text of the editor (changed lines are *not committed yet*); a click shows the commit (message, author, date, files changed, copy the id). It can be hidden from the context menu.
+- **Breadcrumb above the code**: folders › file › the symbols around the cursor (class › method); a click on a folder lists its files, on the file its symbols, on a symbol the ones at the same level. It can be hidden from the context menu.
+- **Preview next to the code** (*Preview* in the status bar, Ctrl/⌘+Shift+V): Markdown, updated while typing and scrolled with the editor, with tables, task lists, the project's images and links that open the other files (double click on a block goes to its line; HTML in the text is shown as text). Other kinds come from add-ons at the new `preview` point (see ADDONS.md): the **Swagger** extension adds the OpenAPI preview of `.yaml`/`.json` specifications.
+- **Colors in the style sheets**: a swatch before each color of CSS, SCSS, Less, `<style>` blocks and `style` attributes (not on `#id` selectors); a click opens the browser's color chooser, the eyedropper and the value to type, and the new color keeps the format it was written in (`#abc`, `#aabbccdd`, `rgb()`/`hsl()` with commas or spaces). *Open in the Color picker* (with the `color-picker` extension) sends it there for shades, contrast and palettes, and its *Use* button puts the chosen color back into the file.
+- Add-on point `preview` (`addPreview`).
+
 ## [2.14.0] - 2026-12-23
 
 ### Added

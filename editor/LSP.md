@@ -19,6 +19,7 @@ For a file handled by a running server (status bar chip with the server name):
 | Parameter names (and types, if the server gives them) next to the code | inlay hints of the visible part; context menu to hide them |
 | Outline of the file (classes, functions, methods, properties…), the symbol under the cursor marked | Outline section at the bottom of the sidebar; without a server it comes from the syntax tree |
 | Problems of the server, next to ESLint's | wavy underline, margin, status bar, Ctrl/⌘+Shift+M |
+| Quick fixes and refactorings of the server (add import, extract function, organize imports…), next to the ESLint fixes | Ctrl/⌘+., the action in the problem tooltip, context menu |
 
 The same commands are in the context menu of the code. Clicking the chip shows the state of each server (with the reason when it is not available or it failed) and restarts it. Results outside the project (for example a `.d.ts` in the TypeScript installation) are listed but not opened.
 
@@ -55,5 +56,6 @@ module.exports = ctx => ({
 - **More servers on the same file** (Angular and TypeScript in a component's `.ts`): completion, hover, definitions and references are merged without duplicates; signature help and the outline come from the first server that answers; rename uses the server that proposes the most edits (Angular's includes the templates).
 - Angular's `angular/projectLoadingStart` / `angular/projectLoadingFinish` are shown on its chip like the other long work.
 - Diagnostics: both `textDocument/publishDiagnostics` and pull diagnostics (`textDocument/diagnostic`, as TypeScript 7 does) are supported.
-- The client accepts only the requests it uses (completion and resolve, hover, signature help, definition, type definition, references, prepare rename, rename, inlay hints, document symbols — both the tree and the flat form); positions are UTF-16 as in LSP.
+- The client accepts only the requests it uses (completion and resolve, hover, signature help, definition, type definition, references, prepare rename, rename, inlay hints, document symbols — both the tree and the flat form, code actions and their resolve, execute command); positions are UTF-16 as in LSP.
+- **Code actions**: the context of the request carries the server's own diagnostics on the lines of the selection. An action with an `edit` is applied in the tabs; an action with a `command` runs `workspace/executeCommand`, allowed only for the commands the server declares (`executeCommandProvider.commands`) or that it proposed in an action, one at a time per server; the edits it sends back with `workspace/applyEdit` are applied the same way. Edits that create, rename or delete files are refused (the action says it cannot be applied).
 - The routes are behind the master password like the rest of the editor; `ctx.providers()` is read at every start, so a provider that is switched off is not used for new servers.
