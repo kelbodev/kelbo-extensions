@@ -1229,7 +1229,8 @@ export default {
     // ---- creazione ----
 
     let CM = null, cmFailed = false;
-    import('/api/ext/editor/vendor/codemirror.js').then(m => {
+    // la versione nell'indirizzo: dopo un aggiornamento il browser non usa il bundle vecchio in cache
+    import(`/api/ext/editor/vendor/codemirror.js?v=${encodeURIComponent(ctx.meta?.version || '')}`).then(m => {
       CM = m;
       cfg = { lang: new CM.Compartment(), indent: new CM.Compartment(), readOnly: new CM.Compartment(), lint: new CM.Compartment(), phrases: new CM.Compartment() };
       baseExtensions = buildBase();

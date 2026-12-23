@@ -419,7 +419,7 @@ module.exports = function createEditor(ctx) {
   // dichiarati nel manifest
   function codemirror(req, res) {
     res.type('application/javascript');
-    res.set('Cache-Control', 'public, max-age=86400');
+    res.set('Cache-Control', req.query.v ? 'public, max-age=31536000, immutable' : 'no-cache');
     res.sendFile(path.join(__dirname, 'vendor', 'codemirror.min.js'));
   }
 
