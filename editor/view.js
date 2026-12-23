@@ -2284,11 +2284,20 @@ export default {
         `<button class="btn btn-ghost" onclick="UI.closeModal()">${esc(ctx.ui.t('core.action.close'))}</button>`);
     }
 
-    function renderStatus() {
+    // Barra di stato a gruppi, ognuno aggiornato solo se cambia: la posizione del cursore cambia a
+    // ogni tasto, i pulsanti quasi mai (riscriverli tutti li faceva sfarfallare)
+    const STATUS_PARTS = ['left', 'chips', 'pos', 'actions', 'save'];
+    function setStatus(parts) {
       const el = $(ctx.root, 'status');
+      if (!el.querySelector('[data-st="pos"]')) {
+        el.innerHTML = '<span class="ed-st" data-st="left"></span><span class="ed-status-sep"></span><span class="ed-st" data-st="chips"></span><span class="ed-st" data-st="pos"></span><span class="ed-st" data-st="actions"></span><span class="ed-st" data-st="save"></span>';
+      }
+      for (const k of STATUS_PARTS) ctx.ui.patch(el.querySelector(`[data-st="${k}"]`), parts[k] || '');
+    }
+    function renderStatus() {
       const tab = tabs[current];
-      if (locked) { el.innerHTML = ''; return; }
-      if (!tab || tab.kind !== 'text') { el.innerHTML = tab ? `<span class="ed-status-path">${esc(tab.path)}</span>` : ''; return; }
+      if (locked) { setStatus({}); return; }
+      if (!tab || tab.kind !== 'text') { setStatus({ left: tab ? `<span class="ed-status-path">${esc(tab.path)}</span>` : '' }); return; }
       const st = stateOf(tab);
       let pos = '', lines = '', problems = '';
       if (st) {
@@ -2314,21 +2323,22 @@ export default {
           return `<button class="btn btn-ghost btn-sm ed-lsp ed-lsp-${esc(s.state)}" data-ed="lsp" title="${esc(title)}">${icon(ic)} ${esc(pick(s.title))}</button>`;
         }).join('');
       const gs = gitOf(tab.path, false);
-      el.innerHTML = `<span class="ed-status-path">${esc(tab.path)}</span>
+      setStatus({
+        left: `<span class="ed-status-path">${esc(tab.path)}</span>
         ${gs ? `<span class="ed-git-badge ed-git-${gs}">${esc(t(`git.${gs}`))}</span>` : ''}
-        ${tab.writable ? '' : `<span class="ed-badge" title="${esc(t('editor.readOnlyTitle'))}">${icon('lock')} ${esc(t('editor.readOnly'))}</span>`}
-        <span class="ed-status-sep"></span>
-        ${problems}
-        ${lspChips}
-        <span>${esc(pos)}</span>
+        ${tab.writable ? '' : `<span class="ed-badge" title="${esc(t('editor.readOnlyTitle'))}">${icon('lock')} ${esc(t('editor.readOnly'))}</span>`}`,
+        chips: `${problems}${lspChips}`,
+        pos: `<span>${esc(pos)}</span>
         <span>${esc(lines)}</span>
-        <span>${esc(lang || t('editor.plain'))}</span>
-        ${canDiff(tab.path) ? `<button class="btn btn-ghost btn-sm" data-ed="diff" title="${esc(t('diff.title'))}">${icon('git-compare')} ${esc(t('diff.button'))}</button>` : ''}
+        <span>${esc(lang || t('editor.plain'))}</span>`,
+        actions: `${canDiff(tab.path) ? `<button class="btn btn-ghost btn-sm" data-ed="diff" title="${esc(t('diff.title'))}">${icon('git-compare')} ${esc(t('diff.button'))}</button>` : ''}
         ${tab.formatter && tab.writable ? `<button class="btn btn-ghost btn-sm" data-ed="format" title="${esc(t('format.title'))}">${icon('wand-sparkles')} ${esc(t('format.button'))}</button>` : ''}
         ${ctx.hasExtension('npm') ? `<button class="btn btn-ghost btn-sm ${attached ? 'ed-out-on' : ''}" data-ed="output" title="${esc(t('output.button'))}" aria-label="${esc(t('output.button'))}">${icon('square-terminal')}</button>` : ''}
         <button class="btn btn-ghost btn-sm" data-ed="keys" title="${esc(t('keys.title'))}" aria-label="${esc(t('keys.title'))}">${icon('keyboard')}</button>
         <button class="btn btn-ghost btn-sm" data-ed="reload" title="${esc(t('editor.reloadFromDisk'))}" aria-label="${esc(t('editor.reloadFromDisk'))}">${icon('rotate-ccw')}</button>
-        <button class="btn btn-primary btn-sm" data-ed="save" title="${esc(t('editor.saveTitle'))}" ${tab.writable && dirty(tab) ? '' : 'disabled'}>${icon('save')} ${esc(t('editor.save'))}</button>`;
+`,
+        save: `<button class="btn btn-primary btn-sm" data-ed="save" title="${esc(t('editor.saveTitle'))}" ${tab.writable && dirty(tab) ? '' : 'disabled'}>${icon('save')} ${esc(t('editor.save'))}</button>`,
+      });
     }
     $(ctx.root, 'status').addEventListener('click', e => {
       const a = e.target.closest('[data-ed]')?.dataset.ed;

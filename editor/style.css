@@ -189,3 +189,4 @@
 .ed .cm-minimap-gutter{background:var(--bg);border-left:1px solid var(--border)}
 .ed .cm-minimap-overlay-container .cm-minimap-overlay{background:var(--text);opacity:.08}
 .ed .cm-minimap-overlay-container:hover .cm-minimap-overlay,.ed .cm-minimap-overlay-container.cm-minimap-overlay-active .cm-minimap-overlay{opacity:.16}
+.ed .ed-st{display:contents}
