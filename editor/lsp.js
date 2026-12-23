@@ -46,7 +46,13 @@ function createLsp(ctx, { project, resolve, maxFile }) {
   idle.unref?.();
 
   const extOf = file => path.extname(file).toLowerCase();
-  const providersFor = file => ctx.providers(CAPABILITY).filter(p => Array.isArray(p.impl?.extensions) && p.impl.extensions.map(x => String(x).toLowerCase()).includes(extOf(file)));
+  // provider per l'estensione del file e, se lo dicono (applies), per il progetto: un provider che
+  // non riguarda il progetto (es. Angular senza angular.json) non compare nemmeno come non disponibile
+  const appliesTo = (p, root, file) => {
+    if (typeof p.impl.applies !== 'function' || !root) return true;
+    try { return p.impl.applies({ root, file }) !== false; } catch { return true; }
+  };
+  const providersFor = (file, root) => ctx.providers(CAPABILITY).filter(p => Array.isArray(p.impl?.extensions) && p.impl.extensions.map(x => String(x).toLowerCase()).includes(extOf(file)) && appliesTo(p, root, root ? path.resolve(root, file) : file));
   const keyOf = (projectId, p) => `${projectId}|${p.extension}/${p.id}`;
   const sameFile = (a, b) => (WIN ? a.toLowerCase() === b.toLowerCase() : a === b);
   const inside = (root, abs) => sameFile(abs, root) || (WIN ? abs.toLowerCase().startsWith(root.toLowerCase() + path.sep) : abs.startsWith(root + path.sep));
@@ -192,6 +198,10 @@ function createLsp(ctx, { project, resolve, maxFile }) {
       onProgress(s, '$indexing', { kind: 'begin', title: 'indexing' });
     } else if (msg.method === 'indexingEnded') {
       onProgress(s, '$indexing', { kind: 'end' });
+    } else if (msg.method === 'angular/projectLoadingStart') { // Angular: caricamento del progetto
+      onProgress(s, '$angular', { kind: 'begin', title: 'Angular project loading' });
+    } else if (msg.method === 'angular/projectLoadingFinish') {
+      onProgress(s, '$angular', { kind: 'end' });
     } else if (msg.method === 'window/logMessage') {
       if ((msg.params?.type || 4) <= 2) addLog(s, msg.params?.message || '');
     }
@@ -313,7 +323,7 @@ function createLsp(ctx, { project, resolve, maxFile }) {
   // server del progetto per un file: avviati (o in avvio) e non disponibili, con il motivo
   async function serversFor(projectId, root, rel, locale) {
     const out = [];
-    for (const prov of providersFor(rel)) {
+    for (const prov of providersFor(rel, root)) {
       const key = keyOf(projectId, prov);
       let s = servers.get(key);
       if (!s) {
@@ -554,7 +564,7 @@ function createLsp(ctx, { project, resolve, maxFile }) {
   }
 
   // file da controllare con un language server? (per il frontend, alla lettura del file)
-  const hasServer = rel => providersFor(rel).length > 0;
+  const hasServer = (file, root) => providersFor(file, root).length > 0;
 
   return { handlers: { lspOpen: open, lspChange: change, lspClose: close, lspRequest: call, lspRestart: restart, lspEvents: events }, shutdown, hasServer };
 }

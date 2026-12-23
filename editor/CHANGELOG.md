@@ -4,6 +4,14 @@ All notable changes to the `editor` extension. The format follows [Keep a Change
 
 ## [Unreleased]
 
+### Added
+- **Component files in the status bar**: on the files of an Angular component (`user-card.component.ts`, `.html`, `.css`/`.scss`/`.sass`/`.less`, `.spec.ts`, also with the Angular 20 names `user-card.ts`, `user-card.html`…) a group of buttons *TS · HTML · SCSS · Test* opens the other files; with an inline template or inline styles the button goes to the `template:` / `styles:` line of the `.ts`. **Alt+O** goes to the next one.
+- **Language-server providers can say they are not for a project** (`applies({ root, file })`, see LSP.md): no server and no *unavailable* chip there. Used by `lsp-angular`.
+- Angular's project loading is shown on its chip.
+
+### Changed
+- **More language servers on the same file**: references are merged from all of them, the outline and the signature come from the first that answers, rename uses the one that proposes the most edits. Before, only the first server was asked, so with Angular next to TypeScript the outline of a `.ts` could be empty.
+
 ## [2.13.0] - 2026-12-23
 
 ### Added

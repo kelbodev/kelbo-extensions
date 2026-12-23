@@ -1254,11 +1254,16 @@ export default {
     }
     async function showSignature(view, triggerCharacter, isRetrigger) {
       const tab = editor?.tab;
-      const s = readyServers(tab, 'signatureHelp')[0];
-      if (!s) return false;
+      const list = readyServers(tab, 'signatureHelp');
+      if (!list.length) return false;
       if (isRetrigger && !view.state.field(signatureField)) return true; // chiusa nel frattempo
       const pos = view.state.selection.main.head;
-      const help = await lspRequest(tab, s, 'textDocument/signatureHelp', { position: toLsp(view.state.doc, pos), context: { triggerKind: triggerCharacter ? 2 : 1, isRetrigger: !!isRetrigger, ...(triggerCharacter ? { triggerCharacter } : {}) } });
+      // più server sullo stesso file (es. TypeScript e Angular nei template inline): il primo che risponde
+      let help = null;
+      for (const s of list) {
+        help = await lspRequest(tab, s, 'textDocument/signatureHelp', { position: toLsp(view.state.doc, pos), context: { triggerKind: triggerCharacter ? 2 : 1, isRetrigger: !!isRetrigger, ...(triggerCharacter ? { triggerCharacter } : {}) } });
+        if (help?.signatures?.length) break;
+      }
       if (editor?.view !== view || view.state.selection.main.head !== pos || (isRetrigger && !view.state.field(signatureField))) return true;
       const dom = help && signatureDom(help);
       view.dispatch({ effects: setSignature.of(dom ? { pos, dom } : null) });
@@ -1266,8 +1271,8 @@ export default {
     }
     // dopo una modifica: carattere che apre (o riapre) la firma, o firma già aperta da aggiornare
     function signatureAfter(u) {
-      const s = readyServers(editor?.tab, 'signatureHelp')[0];
-      if (!s || !u.docChanged || !u.transactions.some(tr => tr.isUserEvent('input') || tr.isUserEvent('delete'))) {
+      const sigServers = readyServers(editor?.tab, 'signatureHelp');
+      if (!sigServers.length || !u.docChanged || !u.transactions.some(tr => tr.isUserEvent('input') || tr.isUserEvent('delete'))) {
         if (u.selectionSet && !u.docChanged && u.state.field(signatureField)) {
           clearTimeout(sigTimer); sigTimer = setTimeout(() => editor && showSignature(editor.view, null, true), 150);
         }
@@ -1276,7 +1281,8 @@ export default {
       const head = u.state.selection.main.head;
       const ch = u.state.sliceDoc(head - 1, head);
       const open = !!u.state.field(signatureField);
-      const { triggerCharacters, retriggerCharacters } = s.capabilities.signatureHelp;
+      const triggerCharacters = sigServers.flatMap(x => x.capabilities.signatureHelp.triggerCharacters || []);
+      const retriggerCharacters = sigServers.flatMap(x => x.capabilities.signatureHelp.retriggerCharacters || []);
       if (ch === ')' && open) { u.view.dispatch({ effects: setSignature.of(null) }); return; }
       if (triggerCharacters.includes(ch) || (open && retriggerCharacters.includes(ch)) || open) {
         clearTimeout(sigTimer);
@@ -2236,9 +2242,11 @@ export default {
       if (!tab) { outline = { ...outline, tab: null, doc: null, list: [] }; renderOutline(); return; }
       const seq = ++outlineSeq;
       const doc = editor.view.state.doc;
-      const srv = readyServers(tab, 'documentSymbol')[0];
       let list = null;
-      if (srv) list = await lspRequest(tab, srv, 'textDocument/documentSymbol', {});
+      for (const srv of readyServers(tab, 'documentSymbol')) {
+        list = await lspRequest(tab, srv, 'textDocument/documentSymbol', {});
+        if (Array.isArray(list) && list.length) break;
+      }
       if (seq !== outlineSeq || editor?.tab !== tab) return;
       if (!Array.isArray(list)) list = treeSymbols(editor.view.state);
       const sortRec = arr => { arr.sort((a, b) => a.at.line - b.at.line || a.at.character - b.at.character); arr.forEach(x => sortRec(x.children || [])); return arr; };
@@ -2362,9 +2370,13 @@ export default {
     async function findReferences() {
       if (!editor) return false;
       const tab = editor.tab;
-      const s = readyServers(tab, 'references')[0];
-      if (!s) return false;
-      const res = await lspRequest(tab, s, 'textDocument/references', { position: toLsp(editor.view.state.doc, editor.view.state.selection.main.head), context: { includeDeclaration: true } });
+      const list = readyServers(tab, 'references');
+      if (!list.length) return false;
+      const position = toLsp(editor.view.state.doc, editor.view.state.selection.main.head);
+      // di tutti i server (Angular aggiunge gli usi nei template), senza doppioni
+      const seen = new Set();
+      const res = (await Promise.all(list.map(s => lspRequest(tab, s, 'textDocument/references', { position, context: { includeDeclaration: true } })))).flat().filter(Boolean)
+        .filter(l => { const k = `${l.path || l.outside}:${l.range?.start.line}:${l.range?.start.character}`; if (seen.has(k)) return false; seen.add(k); return true; });
       if (!res?.length) { toast(t('lsp.noReferences'), 'info'); return true; }
       pickLocation(t('lsp.references', { count: res.length }), res);
       return true;
@@ -2395,22 +2407,31 @@ export default {
     async function renameSymbol() {
       if (!editor) return false;
       const tab = editor.tab;
-      const s = readyServers(tab, 'rename')[0];
-      if (!s || !tab.writable) return false;
+      let servers = readyServers(tab, 'rename');
+      if (!servers.length || !tab.writable) return false;
       const { view } = editor;
       const head = view.state.selection.main.head;
       const position = toLsp(view.state.doc, head);
       let name = '';
-      if (s.capabilities.prepareRename) {
+      // più server sullo stesso file: restano quelli che accettano di rinominare qui
+      const accepted = [];
+      for (const s of servers) {
+        if (!s.capabilities.prepareRename) { accepted.push(s); continue; }
         const p = await lspRequest(tab, s, 'textDocument/prepareRename', { position });
-        if (!p) { toast(t('lsp.cannotRename'), 'info'); return true; }
+        if (!p) continue;
+        accepted.push(s);
         const range = p.range || (p.start ? p : null);
-        name = p.placeholder ?? (range ? view.state.sliceDoc(fromLsp(view.state.doc, range.start), fromLsp(view.state.doc, range.end)) : '');
+        if (!name) name = p.placeholder ?? (range ? view.state.sliceDoc(fromLsp(view.state.doc, range.start), fromLsp(view.state.doc, range.end)) : '');
       }
+      if (!accepted.length) { toast(t('lsp.cannotRename'), 'info'); return true; }
+      servers = accepted;
       if (!name) { const w = view.state.wordAt(head); name = w ? view.state.sliceDoc(w.from, w.to) : ''; }
       const newName = await askName(t('lsp.renameTitle', { name }), name, t('lsp.rename'), { selectAll: true });
       if (!newName || newName === name || editor?.tab !== tab) return true;
-      const res = await lspRequest(tab, s, 'textDocument/rename', { position, newName });
+      // le modifiche del server che ne propone di più (Angular comprende anche i template)
+      const count = r => (r?.changes || []).reduce((n, c) => n + (c.edits?.length || 0), 0);
+      const res = (await Promise.all(servers.map(s => lspRequest(tab, s, 'textDocument/rename', { position, newName }).catch(() => null))))
+        .reduce((best, r) => (count(r) > count(best) ? r : best), null) || { changes: [] };
       if (!res || res.unsupported || !res.changes?.length) { toast(t(res?.unsupported ? 'lsp.renameUnsupported' : 'lsp.cannotRename'), 'info'); return true; }
       const out = res.changes.find(c => c.outside);
       if (out) { toast(t('lsp.renameOutside', { file: out.outside }), 'error'); return true; }
@@ -2474,6 +2495,8 @@ export default {
         { key: 'F2', run: () => { renameSymbol(); return !!readyServers(editor?.tab, 'rename').length; } },
         { key: 'Mod-Shift-Space', run: view => { showSignature(view); return !!readyServers(editor?.tab, 'signatureHelp').length; } },
         { key: 'F8', run: CM.nextDiagnostic },
+        // file del componente (Angular): il successivo tra .ts, template, stile e test
+        { key: 'Alt-o', run: () => nextPart(), preventDefault: true },
         // file .http: invia la richiesta sotto il cursore (come REST Client)
         { key: 'Mod-Alt-r', run: view => { if (editor?.tab.lang !== 'http') return false; sendHttpAt(view.state.doc.lineAt(view.state.selection.main.head).number); return true; } },
         CM.indentWithTab,
@@ -3042,10 +3065,92 @@ export default {
         [isMac ? '⇧⌥+drag' : 'Shift+Alt+drag', t('keys.rectSelect')], ['Ctrl+Space', t('keys.complete')],
         [`F12 / ${m}+click`, t('keys.definition')], ['Shift+F12', t('keys.references')], ['F2', t('keys.rename')], [`${m}+Shift+Space`, t('keys.signature')],
         [isMac ? '⌥⌘[ / ⌥⌘]' : 'Ctrl+Shift+[ / ]', t('keys.fold')], [`${m}+Shift+\\`, t('keys.bracket')],
-        [`${m}+Shift+M / F8`, t('keys.problems')], [`${m}+Z / ${m}+Shift+Z`, t('keys.undo')],
+        [`${m}+Shift+M / F8`, t('keys.problems')], [isMac ? '⌥O' : 'Alt+O', t('keys.componentPart')], [`${m}+Z / ${m}+Shift+Z`, t('keys.undo')],
       ];
       ctx.ui.openModal(t('keys.title'), `<table class="ed-keys">${rows.map(([k, v]) => `<tr><td><kbd>${esc(k)}</kbd></td><td>${esc(v)}</td></tr>`).join('')}</table>`,
         `<button class="btn btn-ghost" onclick="UI.closeModal()">${esc(ctx.ui.t('core.action.close'))}</button>`);
+    }
+
+    // ---- file del componente (Angular): stesso nome nella stessa cartella ----
+    // user-card.component.ts / .html / .scss / .spec.ts, o user-card.ts / .html / .css (Angular 20);
+    // template e stili inline: la riga di template: / styles: nel .ts
+    const PART_RE = /^(.+?)(\.spec\.ts|\.ts|\.html|\.css|\.scss|\.sass|\.less)$/i;
+    const STYLE_EXT = ['.css', '.scss', '.sass', '.less'];
+    const partsLoading = new Set();
+    function componentParts(file) {
+      const dir = parentOf(file), m = PART_RE.exec(baseName(file));
+      if (!m || /\.d$/.test(m[1])) return null;
+      const listing = dirs.get(dir);
+      if (!listing?.entries) {
+        // cartella non ancora letta (scheda riaperta, albero chiuso): si legge e si ridisegna
+        if (listing !== 'loading' && !partsLoading.has(dir)) {
+          partsLoading.add(dir);
+          api.tree(dir, false).then(r => { if (!dirs.get(dir)?.entries) dirs.set(dir, r); renderStatus(); }, () => {}).finally(() => partsLoading.delete(dir));
+        }
+        return null;
+      }
+      const names = new Set(listing.entries.filter(e => e.type === 'file').map(e => e.name));
+      const stem = m[1], at = n => (names.has(n) ? (dir ? `${dir}/${n}` : n) : null);
+      const parts = { ts: at(`${stem}.ts`), html: at(`${stem}.html`), style: STYLE_EXT.map(x => at(stem + x)).find(Boolean) || null, spec: at(`${stem}.spec.ts`) };
+      if (!parts.ts) return null;
+      // template e stili inline, dal testo del .ts se è aperto
+      const tsTab = tabs.find(tb => tb.path === parts.ts && tb.kind === 'text');
+      const st = tsTab && stateOf(tsTab);
+      if (st) {
+        const text = st.doc.toString();
+        if (!/@Component\s*\(/.test(text)) return null;
+        const lineOf = re => { const i = text.search(re); return i < 0 ? null : st.doc.lineAt(i).number; };
+        if (!parts.html) { const l = lineOf(/^\s*template\s*:/m); if (l) parts.html = { inline: parts.ts, line: l }; }
+        if (!parts.style) { const l = lineOf(/^\s*styles?\s*:/m); if (l) parts.style = { inline: parts.ts, line: l }; }
+      } else if (!/\.component$/.test(stem) && !parts.html && !parts.style) return null;
+      if (!parts.html && !parts.style) return null;
+      return parts;
+    }
+    const partList = parts => ['ts', 'html', 'style', 'spec'].filter(k => parts[k]).map(k => ({ kind: k, target: parts[k] }));
+    function partLabel(kind, target) {
+      if (kind === 'spec') return t('component.spec');
+      if (kind === 'style' && typeof target === 'string') return target.slice(target.lastIndexOf('.') + 1).toUpperCase();
+      return kind === 'ts' ? 'TS' : kind === 'html' ? 'HTML' : 'CSS';
+    }
+    function componentChips(tab) {
+      const parts = componentParts(tab.path);
+      if (!parts) return '';
+      const here = tab.path;
+      return `<span class="ed-parts" role="group" aria-label="${esc(t('component.group'))}">${partList(parts).map(({ kind, target }) => {
+        const inline = typeof target !== 'string';
+        const active = !inline && target === here;
+        const title = inline ? t(kind === 'html' ? 'component.inlineTemplate' : 'component.inlineStyles', { line: fmt.number(target.line) }) : t('component.open', { file: baseName(target) });
+        return `<button class="btn btn-ghost btn-sm ed-part ${active ? 'active' : ''}" data-ed="part" data-part="${esc(kind)}" title="${esc(`${title} (Alt+O)`)}" ${active ? 'aria-current="true"' : ''}>${esc(partLabel(kind, target))}${inline ? `<span class="ed-part-inline">${icon('corner-down-right')}</span>` : ''}</button>`;
+      }).join('')}</span>`;
+    }
+    function openPart(kind) {
+      const tab = tabs[current];
+      const parts = tab && componentParts(tab.path);
+      const target = parts?.[kind];
+      if (!target) return false;
+      if (typeof target === 'string') {
+        if (target !== tab.path) openFile(target);
+        else if (editor?.tab === tab) {
+          // già nel .ts, nel template inline: alla classe del componente
+          const i = editor.view.state.doc.toString().search(/^export\s+(default\s+)?class\s/m);
+          if (i >= 0) openFile(target, { line: editor.view.state.doc.lineAt(i).number, column: 1 });
+        }
+      }
+      else openFile(target.inline, { line: target.line, column: 1 });
+      return true;
+    }
+    // Alt+O: il file successivo del componente (ts → html → stile → spec → ts)
+    function nextPart() {
+      const tab = tabs[current];
+      const parts = tab && componentParts(tab.path);
+      if (!parts) return false;
+      const list = partList(parts);
+      const head = editor?.tab === tab ? editor.view.state.doc.lineAt(editor.view.state.selection.main.head).number : 0;
+      // dove si è: la parte inline in cui sta il cursore (l'ultima che comincia prima), se no il file
+      const inlineHere = list.filter(p => typeof p.target !== 'string' && p.target.inline === tab.path && head >= p.target.line).sort((a, b) => b.target.line - a.target.line)[0];
+      const i = inlineHere ? list.indexOf(inlineHere) : list.findIndex(p => p.target === tab.path);
+      const next = list[(i + 1) % list.length];
+      return openPart(next.kind);
     }
 
     // Barra di stato a gruppi, ognuno aggiornato solo se cambia: la posizione del cursore cambia a
@@ -3089,7 +3194,8 @@ export default {
           const busy = s.state === 'ready' && s.progress ? s.progress : null;
           const ic = busy ? 'loader-circle' : s.state === 'ready' ? 'braces' : s.state === 'unavailable' ? 'circle-slash' : s.state === 'starting' ? 'loader-circle' : 'circle-alert';
           const indexing = busy && /index/i.test(busy.title || '');
-          const work = busy ? [indexing ? t('lsp.indexing') : busy.title, busy.message].filter(Boolean).join(' · ') || t('lsp.working') : '';
+          const loading = busy && /project loading/i.test(busy.title || '');
+          const work = busy ? [indexing ? t('lsp.indexing') : loading ? t('lsp.loadingProject') : busy.title, busy.message].filter(Boolean).join(' · ') || t('lsp.working') : '';
           const pct = busy && busy.percentage != null ? ` ${fmt.number(busy.percentage)}%` : '';
           const title = `${pick(s.title)} · ${busy ? `${work}${pct}\n${t('lsp.busyHint')}` : t(`lsp.state.${s.state}`)}${s.error ? ` — ${reasonText(s.error)}` : ''}`;
           return `<button class="btn btn-ghost btn-sm ed-lsp ed-lsp-${esc(s.state)} ${busy ? 'ed-lsp-busy' : ''}" data-ed="lsp" title="${esc(title)}">${icon(ic)} ${esc(pick(s.title))}${busy ? `<span class="ed-lsp-work">${esc(indexing ? t('lsp.indexingShort') : t('lsp.working'))}${esc(pct)}</span>` : ''}</button>`;
@@ -3099,7 +3205,7 @@ export default {
         left: `<span class="ed-status-path">${esc(tab.path)}</span>
         ${gs ? `<span class="ed-git-badge ed-git-${gs}">${esc(t(`git.${gs}`))}</span>` : ''}
         ${tab.writable ? '' : `<span class="ed-badge" title="${esc(t('editor.readOnlyTitle'))}">${icon('lock')} ${esc(t('editor.readOnly'))}</span>`}`,
-        chips: `${problems}${lspChips}${st ? sqlDbChip(tab, st) : ''}`,
+        chips: `${componentChips(tab)}${problems}${lspChips}${st ? sqlDbChip(tab, st) : ''}`,
         pos: `<span>${esc(pos)}</span>
         <span>${esc(lines)}</span>
         <span>${esc(lang || t('editor.plain'))}</span>`,
@@ -3127,6 +3233,7 @@ export default {
       else if (a === 'http-edit') { if (lastHttp?.request) editHttpCall(lastHttp); }
       else if (a === 'output') { const r = e.target.closest('[data-ed]').getBoundingClientRect(); outputMenu(r.left, r.top); }
       else if (a === 'lsp') restartServers(tab);
+      else if (a === 'part') openPart(e.target.closest('[data-part]').dataset.part);
       else if (a === 'lint' && editor) {
         if (tab.lintError) toast(t('lint.failed', { error: tab.lintError }), 'error');
         else CM.openLintPanel(editor.view);

@@ -330,5 +330,12 @@
   "tabs.closeAll": "Chiudi tutte",
   "tabs.copyPath": "Copia il percorso",
   "tabs.copied": "Copiato: {path}",
-  "tabs.reveal": "Mostra nell'albero"
+  "tabs.reveal": "Mostra nell'albero",
+  "lsp.loadingProject": "caricamento del progetto",
+  "component.group": "File del componente",
+  "component.open": "Apri {file}",
+  "component.inlineTemplate": "Vai al template inline (riga {line})",
+  "component.inlineStyles": "Vai agli stili inline (riga {line})",
+  "component.spec": "Test",
+  "keys.componentPart": "File successivo del componente (TS, template, stile, test)"
 }

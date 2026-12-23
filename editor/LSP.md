@@ -2,7 +2,7 @@
 
 The Editor talks the [Language Server Protocol](https://microsoft.github.io/language-server-protocol/) with servers that **other extensions provide**: the editor has the client (processes, protocol, the features in CodeMirror), a provider only says which files it handles and how to start its server. So a language is added or removed by installing an extension, and the editor stays the same.
 
-Official providers: [`lsp-typescript`](../lsp-typescript) (TypeScript and JavaScript).
+Official providers: [`lsp-typescript`](../lsp-typescript) (TypeScript and JavaScript), [`lsp-php`](../lsp-php) (PHP, Intelephense), [`lsp-angular`](../lsp-angular) (Angular templates, next to TypeScript).
 
 ## What the user gets
 
@@ -45,12 +45,15 @@ module.exports = ctx => ({
 
 - **`extensions`**: the files the server handles. Every provider whose list contains the file's extension is used, each with its own server (for example a language server and a linter server on the same file).
 - **`languageId(file)`**: optional; without it the editor sends a generic id.
+- **`applies({ root, file })`**: optional; `false` when the provider is not for this project (for example Angular in a project without `angular.json`). Then the file does not count as handled by it: no server, no *unavailable* chip. It is called often (every file read), so it must be quick and synchronous.
 - **`start({ root, file, project })`**: called when the first file of the project with one of those extensions is opened. `root` is the project folder (also the server's working folder and its `rootUri`), `file` the absolute path of that file (for example to find the project's own tools from the file's folder up), `project` the project id. It returns:
   - `{ command, args?, env?, initializationOptions?, settings? }`: `command` is an **absolute path** to an existing executable (`process.execPath` for a Node server), `args` strings, `env` added to the environment, `initializationOptions` sent in `initialize`, `settings` the configuration (sent with `workspace/didChangeConfiguration` and used to answer `workspace/configuration` by section);
   - `{ unavailable: ctx.error(404, 'name', params) }` when the server cannot run for this project (the tool is not installed, for example): the reason is shown translated in the status bar, from the provider's `errors.<name>`. It is asked again after 30 seconds.
 - The server speaks LSP on **stdin/stdout** (`Content-Length` framing). One server per project and provider; it gets the open documents (full text at every change, also before saving), it is stopped after 15 minutes without open files, and after 3 crashes in 3 minutes it stays stopped until the user restarts it.
 - Messages of the server for the user (`window/showMessage`, `window/showMessageRequest`) are shown as notifications in the editor, with the name of the server (the same message at most once in 30 seconds; requests are answered without a choice); errors and warnings also go to the server's log.
 - Long work of the server (`$/progress` after `window/workDoneProgress/create`, and Intelephense's `indexingStarted` / `indexingEnded`) is shown on its chip in the status bar: spinner, percentage and, in the tooltip, the title and message of the server.
+- **More servers on the same file** (Angular and TypeScript in a component's `.ts`): completion, hover, definitions and references are merged without duplicates; signature help and the outline come from the first server that answers; rename uses the server that proposes the most edits (Angular's includes the templates).
+- Angular's `angular/projectLoadingStart` / `angular/projectLoadingFinish` are shown on its chip like the other long work.
 - Diagnostics: both `textDocument/publishDiagnostics` and pull diagnostics (`textDocument/diagnostic`, as TypeScript 7 does) are supported.
 - The client accepts only the requests it uses (completion and resolve, hover, signature help, definition, type definition, references, prepare rename, rename, inlay hints, document symbols — both the tree and the flat form); positions are UTF-16 as in LSP.
 - The routes are behind the master password like the rest of the editor; `ctx.providers()` is read at every start, so a provider that is switched off is not used for new servers.

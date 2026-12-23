@@ -232,3 +232,9 @@
 .ed-tab.ed-tab-dragging{opacity:.45}
 .ed-tab.ed-tab-drop-before{box-shadow:inset 2px 0 0 var(--ext-color)}
 .ed-tab.ed-tab-drop-after{box-shadow:inset -2px 0 0 var(--ext-color)}
+/* file del componente (Angular) nella barra di stato */
+.ed .ed-parts{display:inline-flex;border:1px solid var(--border);border-radius:6px;overflow:hidden;margin-inline-end:4px}
+.ed .ed-parts .ed-part{border-radius:0;padding:1px 7px;font-size:11px;font-weight:600;letter-spacing:.02em;gap:2px}
+.ed .ed-parts .ed-part + .ed-part{border-inline-start:1px solid var(--border)}
+.ed .ed-parts .ed-part.active{background:var(--ext-color);color:#fff}
+.ed .ed-part-inline svg{width:11px;height:11px;opacity:.7}

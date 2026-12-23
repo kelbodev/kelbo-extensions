@@ -160,7 +160,7 @@ module.exports = function createEditor(ctx) {
     if (isBinary(buf)) return res.json({ ...info, binary: true });
     let writable = true;
     try { fs.accessSync(real, fs.constants.W_OK); } catch { writable = false; }
-    res.json({ ...info, content: buf.toString('utf8'), writable, formatter: !!findPrettier(path.dirname(real)), linter: !!findEslint(path.dirname(real), real), languageServer: lsp.hasServer(real) });
+    res.json({ ...info, content: buf.toString('utf8'), writable, formatter: !!findPrettier(path.dirname(real)), linter: !!findEslint(path.dirname(real), real), languageServer: lsp.hasServer(real, p.path) });
   }
 
   function writeFile(req, res) {
