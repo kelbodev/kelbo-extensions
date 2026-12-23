@@ -424,18 +424,25 @@
       },
       "icon": "square-terminal",
       "version": "1.1.1",
-      "kelbo": "^2.39",
+      "kelbo": "^2.45",
       "kinds": [
         "component",
         "addon"
       ],
       "repo": "https://github.com/kelbodev/kelbo-extensions.git",
       "path": "terminal",
-      "addon": {
-        "host": "npm",
-        "version": ">=1.1",
-        "optional": true
-      }
+      "addon": [
+        {
+          "host": "npm",
+          "version": ">=1.1",
+          "optional": true
+        },
+        {
+          "host": "editor",
+          "version": ">=2.16",
+          "optional": true
+        }
+      ]
     },
     {
       "code": "theme-dim",

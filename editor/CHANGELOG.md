@@ -4,6 +4,10 @@ All notable changes to the `editor` extension. The format follows [Keep a Change
 
 ## [Unreleased]
 
+### Added
+- **Files changed on disk while open** (by an agent in a terminal, another editor, `git checkout`…) are taken into the tabs, checked every 3 seconds while the editor is shown and when the window gets the focus. A tab without changes gets the new text as line-by-line changes, so the cursor, the selection and the scroll stay where they were and Ctrl/⌘+Z undoes them; a tab with unsaved changes keeps them and shows *Changed on disk* in the status bar (a click reloads it).
+- Add-on points `dock` (a pane in the panel under the code) and `actions` (status bar buttons and code menu items, with the file, the cursor and the selection), see ADDONS.md. Used by the `terminal` extension for the terminal of the project and the agents.
+
 ## [2.15.0] - 2026-12-23
 
 ### Added
