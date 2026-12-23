@@ -261,5 +261,7 @@
   "outline.filter": "Filtra i simboli…",
   "outline.noFile": "Apri un file per vederne la struttura",
   "outline.empty": "Nessun simbolo in questo file",
-  "outline.noMatch": "Nessun simbolo con questo nome"
+  "outline.noMatch": "Nessun simbolo con questo nome",
+  "menu.showMinimap": "Mostra la minimappa",
+  "menu.hideMinimap": "Nascondi la minimappa"
 }

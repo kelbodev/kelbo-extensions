@@ -261,5 +261,7 @@
   "outline.filter": "Filter symbols…",
   "outline.noFile": "Open a file to see its outline",
   "outline.empty": "No symbols in this file",
-  "outline.noMatch": "No symbol with this name"
+  "outline.noMatch": "No symbol with this name",
+  "menu.showMinimap": "Show the minimap",
+  "menu.hideMinimap": "Hide the minimap"
 }

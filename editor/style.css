@@ -185,3 +185,7 @@
 .ed-sym-property svg,.ed-sym-field svg{color:#58a6ff}
 .ed-sym-enum svg,.ed-sym-enumMember svg{color:#f0883e}
 .ed-sym-constant svg,.ed-sym-variable svg{color:#79c0ff}
+/* minimappa: sfondo dell'editor, la parte visibile evidenziata */
+.ed .cm-minimap-gutter{background:var(--bg);border-left:1px solid var(--border)}
+.ed .cm-minimap-overlay-container .cm-minimap-overlay{background:var(--text);opacity:.08}
+.ed .cm-minimap-overlay-container:hover .cm-minimap-overlay,.ed .cm-minimap-overlay-container.cm-minimap-overlay-active .cm-minimap-overlay{opacity:.16}

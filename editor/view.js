@@ -711,13 +711,14 @@ export default {
     });
     const langExtension = lang => { try { return CM.languages[lang]?.() || []; } catch { return []; } };
     const tabConfig = tb => ({
-      lang: tb.lang || '', indent: tb.indent || '  ', readOnly: !tb.writable, lint: !!(tb.linter || tb.languageServer), phrases: langStamp,
+      lang: tb.lang || '', indent: tb.indent || '  ', readOnly: !tb.writable, lint: !!(tb.linter || tb.languageServer), phrases: langStamp, minimap: minimapOn,
     });
     const cfgExtension = (key, tb) => {
       if (key === 'lang') return langExtension(tb.lang);
       if (key === 'indent') return CM.indentUnit.of(tb.indent || '  ');
       if (key === 'readOnly') return CM.EditorState.readOnly.of(!tb.writable);
       if (key === 'lint') return tb.linter || tb.languageServer ? CM.linter(view => runLint(tb, view), { delay: 900 }) : [];
+      if (key === 'minimap') return minimapExtension();
       return CM.EditorState.phrases.of(cmPhrases());
     };
 
@@ -1312,7 +1313,8 @@ export default {
             return `<div class="ed-sticky-row" data-line="${n}" data-index="${i}" title="${esc(t('sticky.goTo', { line: fmt.number(n) }))}" style="height:${lh}px;line-height:${lh}px">
               <span class="ed-sticky-gut" style="width:${gw}px">${fmt.number(n)}</span><span class="ed-sticky-code"><span style="margin-left:${shift}px">${html}</span></span></div>`;
           });
-          this.dom.style.width = `${v.scrollDOM.clientWidth}px`;
+          const mini = v.dom.querySelector('.cm-minimap-gutter'); // la minimappa resta scoperta
+          this.dom.style.width = `${v.scrollDOM.clientWidth - (mini?.offsetWidth || 0)}px`;
           this.dom.innerHTML = rows.join('');
           this.dom.hidden = false;
         }
@@ -1320,6 +1322,36 @@ export default {
       });
       return stickyPlugin;
     }
+    // Minimappa a destra: il file in piccolo, con la parte visibile evidenziata; clic o trascinamento
+    // per scorrere. A lato le righe cambiate rispetto a git (verde aggiunte, giallo modificate)
+    const MINIMAP_STORE = 'kelbo.editor.minimap';
+    let minimapOn = (() => { try { return localStorage.getItem(MINIMAP_STORE) !== '0'; } catch { return true; } })();
+    const MINIMAP_COLORS = { add: '#3fb950', mod: '#d29922', gone: '#f85149' };
+    function minimapExtension() {
+      if (!minimapOn || !CM.showMinimap || !changesField) return [];
+      return CM.showMinimap.compute([changesField], state => {
+        const gutter = {};
+        for (const h of state.field(changesField).hunks) {
+          if (h.type === 'gone') { gutter[Math.min(h.start + 1, state.doc.lines)] = MINIMAP_COLORS.gone; continue; }
+          for (let i = h.start; i < h.start + h.count && i < state.doc.lines; i++) gutter[i + 1] = MINIMAP_COLORS[h.type] || MINIMAP_COLORS.mod;
+        }
+        return {
+          create: () => { const dom = document.createElement('div'); dom.className = 'ed-minimap'; return { dom }; },
+          displayText: 'characters',
+          showOverlay: 'always',
+          gutters: [gutter],
+        };
+      });
+    }
+    function toggleMinimap() {
+      minimapOn = !minimapOn;
+      try { localStorage.setItem(MINIMAP_STORE, minimapOn ? '1' : '0'); } catch { /* solo per questa pagina */ }
+      if (!editor) return;
+      syncConfig(editor.view, editor.tab);
+      const v = editor.view; // i blocchi fissi prendono la nuova larghezza
+      requestAnimationFrame(() => { const p = stickyPlugin && v.plugin(stickyPlugin); if (p) { p.key = 'x'; p.draw(); } });
+    }
+
     function toggleSticky() {
       stickyOn = !stickyOn;
       try { localStorage.setItem(STICKY_STORE, stickyOn ? '1' : '0'); } catch { /* solo per questa pagina */ }
@@ -1553,6 +1585,7 @@ export default {
         ...(tab.formatter ? [{ label: t('menu.format'), icon: 'wand-sparkles', disabled: readOnly, action: () => formatTab(tab) }] : []),
         'separator',
         { label: t(stickyOn ? 'menu.hideSticky' : 'menu.showSticky'), icon: stickyOn ? 'pin-off' : 'pin', action: toggleSticky },
+        ...(CM.showMinimap ? [{ label: t(minimapOn ? 'menu.hideMinimap' : 'menu.showMinimap'), icon: 'map', action: toggleMinimap }] : []),
         ...(readyServers(tab, 'inlayHint').length ? [ { label: t(hintsOn ? 'menu.hideHints' : 'menu.showHints'), icon: hintsOn ? 'eye-off' : 'eye', action: toggleHints }] : []),
       );
       ctx.ui.contextMenu(e.clientX, e.clientY, items);
@@ -1677,7 +1710,7 @@ export default {
       const prev = CM;
       try {
         CM = m;
-        cfg = { lang: new CM.Compartment(), indent: new CM.Compartment(), readOnly: new CM.Compartment(), lint: new CM.Compartment(), phrases: new CM.Compartment() };
+        cfg = { lang: new CM.Compartment(), indent: new CM.Compartment(), readOnly: new CM.Compartment(), lint: new CM.Compartment(), phrases: new CM.Compartment(), minimap: new CM.Compartment() };
         baseExtensions = buildBase();
       } catch (e) { CM = prev; cfg = null; baseExtensions = null; throw e; }
       for (const tb of tabs) if (tb.kind === 'text') ensureState(tb);
