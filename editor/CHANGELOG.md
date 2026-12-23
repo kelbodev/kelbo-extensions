@@ -4,6 +4,8 @@ All notable changes to the `editor` extension. The format follows [Keep a Change
 
 ## [Unreleased]
 
+## [2.6.0] - 2026-12-23
+
 ### Added
 - **Minimap** on the right of the code: the file in small with its colours, the visible part highlighted, the lines changed since the last commit marked at its side (green added, yellow modified, red removed) and errors and warnings coloured; click or drag on it to scroll. It can be hidden from the context menu (remembered in the browser). Built on `@replit/codemirror-minimap` 0.5.2 (MIT), now in the CodeMirror bundle.
 
