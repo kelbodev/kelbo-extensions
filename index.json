@@ -227,7 +227,7 @@
         "en": "TypeScript and JavaScript language server for the Editor, with the project's TypeScript: completion of members and imports, type and documentation on hover, function signatures, go to definition, references, rename and type errors while you type"
       },
       "icon": "braces",
-      "version": "0.0.0",
+      "version": "1.0.0",
       "kelbo": "^2.31",
       "kinds": [
         "provider"

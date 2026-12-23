@@ -4,7 +4,7 @@
     "en": "TypeScript for the editor"
   },
   "code": "lsp-typescript",
-  "version": "0.0.0",
+  "version": "1.0.0",
   "kelbo": "^2.31",
   "devdock": "^2.31",
   "description": {
