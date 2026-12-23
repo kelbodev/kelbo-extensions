@@ -17,7 +17,7 @@ import { css } from '@codemirror/lang-css';
 import { sass } from '@codemirror/lang-sass';
 import { less } from '@codemirror/lang-less';
 import { json } from '@codemirror/lang-json';
-import { php } from '@codemirror/lang-php';
+import { phpLanguage } from '@codemirror/lang-php';
 import { markdown } from '@codemirror/lang-markdown';
 import { yaml } from '@codemirror/lang-yaml';
 import { sql } from '@codemirror/lang-sql';
@@ -75,6 +75,48 @@ const scriptLanguage = options => {
   const base = javascript(options);
   return new LanguageSupport(base.language.configure({ wrap: sqlInTemplates }), base.support);
 };
+
+// SQL dentro le stringhe di PHP: heredoc/nowdoc con etichetta SQL (<<<SQL), stringhe precedute dal
+// commento /*sql*/ e stringhe che cominciano come una query (SELECT … FROM, INSERT INTO, UPDATE … SET,
+// DELETE FROM…); le variabili interpolate ($id, {$x->y}) restano PHP
+const SQL_UPPER_SELECT = /^\s*SELECT\s/; // SELECT in maiuscolo basta (si sta ancora scrivendo la query)
+const SQL_START = /^\s*(?:select\s[\s\S]*\bfrom\b|insert\s+(?:ignore\s+)?into\s|update\s+[`"\w.]+\s+set\s|delete\s+from\s|replace\s+into\s|with\s+(?:recursive\s+)?\w+\s+as\s*\(|create\s+(?:or\s+replace\s+)?(?:temporary\s+)?(?:table|view|index|unique\s+index)\s|alter\s+table\s|drop\s+(?:table|view|index)\s|truncate\s+(?:table\s)?)/i;
+const PHP_INTERPOLATION = new Set(['Interpolation', 'VariableName', 'MemberExpression', 'SubscriptExpression']);
+function phpSqlOverlay(ref, input) {
+  const node = ref.node;
+  let from, to;
+  if (ref.name === 'HeredocString') {
+    const text = input.read(node.from, node.to);
+    if (!/^<<<\s*(["']?)SQL\1\s*\n/i.test(text)) return null;
+    from = node.from + text.indexOf('\n') + 1;
+    to = node.from + text.lastIndexOf('\n');
+  } else if (ref.name === 'String') {
+    from = node.from + 1;
+    to = node.to - 1;
+    const prev = node.prevSibling;
+    const marked = prev?.name === 'BlockComment' && isSqlComment(input.read(prev.from, prev.to));
+    if (to <= from || (!marked && !(t => SQL_UPPER_SELECT.test(t) || SQL_START.test(t))(input.read(from, Math.min(to, from + 400))))) return null;
+  } else return null;
+  if (to <= from) return null;
+  const overlay = [];
+  let at = from;
+  for (let ch = node.firstChild; ch; ch = ch.nextSibling) {
+    if (!PHP_INTERPOLATION.has(ch.name) || ch.to <= from || ch.from >= to) continue;
+    if (ch.from > at) overlay.push({ from: at, to: ch.from });
+    at = Math.max(at, ch.to);
+  }
+  if (to > at) overlay.push({ from: at, to });
+  return overlay.length ? { parser: sqlParser, overlay } : null;
+}
+// come php() di @codemirror/lang-php (PHP dentro l'HTML), più l'SQL nelle stringhe
+const phpWithSql = () => {
+  const htmlSupport = html({ matchClosingTags: false });
+  const wrap = parseMixed((ref, input) => {
+    if (ref.type.isTop) return { parser: htmlSupport.language.parser, overlay: n => n.name === 'Text' };
+    return phpSqlOverlay(ref, input);
+  });
+  return new LanguageSupport(phpLanguage.configure({ wrap, top: 'Template' }), [htmlSupport.support]);
+};
 // nome del linguaggio (quello che l'editor ricava dal nome del file) → supporto di CodeMirror
 export const languages = {
   javascript: () => scriptLanguage({ jsx: true }),
@@ -87,7 +129,7 @@ export const languages = {
   scss: () => sass(),
   sass: () => sass({ indented: true }),
   less: () => less(),
-  php: () => php(),
+  php: () => phpWithSql(),
   markdown: () => markdown(),
   yaml: () => yaml(),
   sql: () => sql(),

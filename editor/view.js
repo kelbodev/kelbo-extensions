@@ -1333,6 +1333,8 @@ export default {
     const SQL_DB_STORE = 'kelbo.editor.sqlDb';
     const SQL_SCHEMA_TTL = 10 * 60 * 1000;
     const SQL_IN_SCRIPT = /\/\*\s*sql\s*\*\/\s*`|\bsql(\.\w+)?`/i;
+    // PHP: come le riconosce il linguaggio (heredoc <<<SQL, /*sql*/, stringhe che cominciano come una query)
+    const SQL_IN_PHP = [/<<<\s*["']?SQL\b|\/\*\s*sql\s*\*\/\s*["']|["']\s*SELECT\s/, /["']\s*(?:select\s[^"']*\bfrom\b|insert\s+(?:ignore\s+)?into\s|update\s+[`\w.]+\s+set\s|delete\s+from\s|replace\s+into\s)/i];
     let sqlStamp = 0;
     let sqlDb = null; // { project, conn, db, label, state: 'loading'|'ready'|'error', ns, tables, error }
     const sqlSchemas = new Map(); // conn/db → { at, ns, tables }
@@ -1342,8 +1344,12 @@ export default {
     // il file usa SQL: .sql, o script con template sql`…` / /*sql*/`…` (controllato a ogni versione del testo)
     function tabUsesSql(tab, st) {
       if (tab.lang === 'sql') return true;
-      if (!['javascript', 'typescript'].includes(tab.lang) || !st) return false;
-      if (tab.sqlDocSeen !== st.doc) { tab.sqlDocSeen = st.doc; tab.sqlInScript = SQL_IN_SCRIPT.test(st.doc.toString()); }
+      if (!['javascript', 'typescript', 'php'].includes(tab.lang) || !st) return false;
+      if (tab.sqlDocSeen !== st.doc) {
+        tab.sqlDocSeen = st.doc;
+        const text = st.doc.toString();
+        tab.sqlInScript = tab.lang === 'php' ? SQL_IN_PHP.some(re => re.test(text)) : SQL_IN_SCRIPT.test(text);
+      }
       return tab.sqlInScript;
     }
     function sqlSchemaExtension(tb) {
