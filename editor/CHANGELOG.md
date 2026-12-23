@@ -4,6 +4,8 @@ All notable changes to the `editor` extension. The format follows [Keep a Change
 
 ## [Unreleased]
 
+## [2.1.0] - 2026-12-23
+
 ### Added
 - **Language servers from other extensions** (capability `language-server`, see [LSP.md](LSP.md)): when an extension provides the server for the file (TypeScript and JavaScript with `lsp-typescript`), completion comes from the server (members, auto-imports), hover shows type and documentation, the signature of the function follows the arguments you write (Ctrl/⌘+Shift+Space), F12 or Ctrl/⌘+click goes to the definition also in another file, Shift+F12 lists the references, F2 renames across the project (the changed files open in tabs, to review and save), and the problems of the server are shown with ESLint's. A chip in the status bar shows the state of each server, with the reason when it is not available; click it to restart it.
 
