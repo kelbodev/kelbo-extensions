@@ -4,6 +4,8 @@ All notable changes to the `lsp-typescript` extension. The format follows [Keep 
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-23
+
 ### Added
 - Parameter names next to the arguments (inlay hints), with both TypeScript 7 and typescript-language-server; no name when the argument already has the name of the parameter (editor 2.2 or later).
 
