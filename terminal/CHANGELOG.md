@@ -4,6 +4,8 @@ All notable changes to the `terminal` extension. The format follows [Keep a Chan
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-23
+
 ### Added
 - **Terminal in the Editor** (optional add-on of `editor` 2.16 or later): *Terminal* in the editor's status bar opens the shell of the project under the code (again: hides it); the pane lists the terminals of the project, opens new ones and goes to the Terminal section. They are the same sessions as in the Terminal section.
 - **Agents**: commands chosen by the user — a name and a command, typed into the shell of the project as the user would type them, with the PATH, aliases and login of their shell; the program itself is installed separately. *Agent* in the status bar starts it or goes back to its session; with several agents a menu. From the code menu, *File reference* / *Line reference* types the reference to the file or to the selected lines into the agent **without sending it**, in the format set for that agent (`{path}`, `{line}`, `{start}`, `{end}`; `@{path}` and `@{path}#{start}-{end}` by default). Agents are saved in the `terminalAgents` section of `config.json` and have their own box in Export / Import.
