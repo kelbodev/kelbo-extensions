@@ -195,5 +195,41 @@
   "cm.close": "close",
   "cm.controlCharacter": "Control character",
   "cm.selectionDeleted": "Selection deleted",
-  "errors.no_eslint": "ESLint is not installed in the project (node_modules/eslint) or does not check this kind of file"
+  "errors.no_eslint": "ESLint is not installed in the project (node_modules/eslint) or does not check this kind of file",
+  "errors.lsp_method": "Request to the language server not allowed: {method}",
+  "errors.lsp_not_running": "The language server is not running: open the file again",
+  "errors.lsp_params": "Invalid parameters for the language server request",
+  "errors.lsp_failed": "The language server did not answer: {error}",
+  "keys.definition": "Go to definition",
+  "keys.references": "Find references",
+  "keys.rename": "Rename symbol",
+  "keys.signature": "Function signature",
+  "lsp.title": "Language server",
+  "lsp.restart": "Restart",
+  "lsp.starting": "Starting…",
+  "lsp.problemsOf": "Problems found by {server}",
+  "lsp.state.ready": "running",
+  "lsp.state.starting": "starting",
+  "lsp.state.unavailable": "not available in the project",
+  "lsp.state.error": "stopped by an error",
+  "lsp.state.stopped": "stopped",
+  "lsp.signatures": "{index} of {count}",
+  "lsp.outside": "The definition is outside the project: {file}",
+  "lsp.outsideShort": "outside the project",
+  "lsp.noDefinition": "No definition found",
+  "lsp.definitions": "Definitions",
+  "lsp.noReferences": "No references found",
+  "lsp.references": {
+    "one": "{count} reference",
+    "other": "{count} references"
+  },
+  "lsp.cannotRename": "Nothing to rename here",
+  "lsp.renameTitle": "Rename “{name}”",
+  "lsp.rename": "Rename",
+  "lsp.renameUnsupported": "The rename would also create, move or delete files: not possible from the editor yet",
+  "lsp.renameOutside": "The rename would touch a file outside the project: {file}",
+  "lsp.renamed": {
+    "one": "{count} change in {files} files, to be saved",
+    "other": "{count} changes in {files} files, to be saved"
+  }
 }

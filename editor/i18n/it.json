@@ -195,5 +195,41 @@
   "cm.close": "chiudi",
   "cm.controlCharacter": "Carattere di controllo",
   "cm.selectionDeleted": "Selezione eliminata",
-  "errors.no_eslint": "ESLint non è installato nel progetto (node_modules/eslint) o non controlla questo tipo di file"
+  "errors.no_eslint": "ESLint non è installato nel progetto (node_modules/eslint) o non controlla questo tipo di file",
+  "errors.lsp_method": "Richiesta al language server non ammessa: {method}",
+  "errors.lsp_not_running": "Il language server non è avviato: riapri il file",
+  "errors.lsp_params": "Parametri della richiesta al language server non validi",
+  "errors.lsp_failed": "Il language server non ha risposto: {error}",
+  "keys.definition": "Vai alla definizione",
+  "keys.references": "Trova i riferimenti",
+  "keys.rename": "Rinomina il simbolo",
+  "keys.signature": "Firma della funzione",
+  "lsp.title": "Language server",
+  "lsp.restart": "Riavvia",
+  "lsp.starting": "Avvio…",
+  "lsp.problemsOf": "Problemi trovati da {server}",
+  "lsp.state.ready": "attivo",
+  "lsp.state.starting": "in avvio",
+  "lsp.state.unavailable": "non disponibile nel progetto",
+  "lsp.state.error": "fermo per un errore",
+  "lsp.state.stopped": "fermo",
+  "lsp.signatures": "{index} di {count}",
+  "lsp.outside": "La definizione è fuori dal progetto: {file}",
+  "lsp.outsideShort": "fuori dal progetto",
+  "lsp.noDefinition": "Nessuna definizione trovata",
+  "lsp.definitions": "Definizioni",
+  "lsp.noReferences": "Nessun riferimento trovato",
+  "lsp.references": {
+    "one": "{count} riferimento",
+    "other": "{count} riferimenti"
+  },
+  "lsp.cannotRename": "Qui non c'è niente da rinominare",
+  "lsp.renameTitle": "Rinomina «{name}»",
+  "lsp.rename": "Rinomina",
+  "lsp.renameUnsupported": "La rinomina cambierebbe anche dei file (crea, sposta o elimina): non ancora possibile dall'editor",
+  "lsp.renameOutside": "La rinomina toccherebbe un file fuori dal progetto: {file}",
+  "lsp.renamed": {
+    "one": "{count} modifica in {files} file, da salvare",
+    "other": "{count} modifiche in {files} file, da salvare"
+  }
 }

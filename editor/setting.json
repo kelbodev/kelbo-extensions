@@ -70,6 +70,37 @@
       },
       {
         "method": "POST",
+        "path": "/projects/:id/lsp/open",
+        "handler": "lspOpen"
+      },
+      {
+        "method": "POST",
+        "path": "/projects/:id/lsp/change",
+        "handler": "lspChange"
+      },
+      {
+        "method": "POST",
+        "path": "/projects/:id/lsp/close",
+        "handler": "lspClose"
+      },
+      {
+        "method": "POST",
+        "path": "/projects/:id/lsp/request",
+        "handler": "lspRequest"
+      },
+      {
+        "method": "POST",
+        "path": "/projects/:id/lsp/restart",
+        "handler": "lspRestart"
+      },
+      {
+        "method": "GET",
+        "path": "/projects/:id/lsp/events",
+        "handler": "lspEvents",
+        "stream": true
+      },
+      {
+        "method": "POST",
         "path": "/locate",
         "handler": "locate"
       },

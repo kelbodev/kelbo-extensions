@@ -9,6 +9,7 @@
     "db-postgres",
     "db-sqlite",
     "docker",
+    "lsp-typescript",
     "mongo-client",
     "terminal"
   ],
@@ -23,6 +24,8 @@
   },
   "devDependencies": {
     "kelbo": "github:kelbodev/kelbo#main",
-    "mongodb-memory-server": "^11.3.0"
+    "mongodb-memory-server": "^11.3.0",
+    "typescript": "5.9.3",
+    "typescript-7": "npm:typescript@7.1.2"
   }
 }

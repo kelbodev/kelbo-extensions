@@ -2,7 +2,7 @@
 .ed-project{padding:6px 10px 4px}
 .ed-project select{width:100%}
 .ed-tree{padding:2px 0 8px}
-.ed-node{display:flex;align-items:center;gap:5px;width:100%;padding:3px 10px 3px calc(10px + var(--depth,0) * 14px);background:none;border:none;color:var(--muted);font-family:var(--sans);font-size:12.5px;text-align:start;cursor:pointer;white-space:nowrap}
+.ed-node{display:flex;align-items:center;gap:5px;width:100%;padding:3px 10px 3px calc(10px + var(--depth,0) * 14px);background:none;border:none;color:var(--text);font-family:var(--sans);font-size:12.5px;text-align:start;cursor:pointer;white-space:nowrap}
 .ed-node span{overflow:hidden;text-overflow:ellipsis}
 .ed-node:hover{background:var(--surface2);color:var(--text)}
 .ed-node.active{background:color-mix(in srgb,var(--ext-color) 16%,transparent);color:var(--text)}
@@ -40,7 +40,10 @@
 .ed-git-added,.ed-git-untracked,.ed-git-added.ed-node,.ed-git-untracked.ed-node{color:var(--success)}
 .ed-git-deleted,.ed-git-conflict,.ed-git-deleted.ed-node,.ed-git-conflict.ed-node{color:var(--danger)}
 .ed-git-renamed,.ed-git-renamed.ed-node{color:var(--purple)}
-.ed-git-ignored.ed-node{opacity:.5}
+/* ignorati da git: spenti, ben distinti dai file normali */
+.ed-git-ignored.ed-node{color:var(--muted);opacity:.55}
+.ed-git-ignored.ed-node:hover,.ed-git-ignored.ed-node.active{opacity:.85}
+.ed-node svg{opacity:.8}
 .ed-branch{display:flex;align-items:center;gap:5px;padding:6px 2px 0;font-size:11.5px;color:var(--muted);font-family:var(--font);overflow:hidden;white-space:nowrap}
 .ed-branch span{overflow:hidden;text-overflow:ellipsis}
 .ed-git-badge{font-size:11px;padding:1px 6px;border:1px solid currentColor;border-radius:10px;flex-shrink:0}
@@ -130,3 +133,20 @@
 .ed-hunk span{display:block;padding:0 10px;white-space:pre}
 .ed-hunk-del{background:color-mix(in srgb,var(--danger) 14%,transparent);color:var(--danger)}
 .ed-hunk-add{background:color-mix(in srgb,var(--success) 14%,transparent);color:var(--success)}
+
+/* language server: documentazione (hover, completamento, firma), stato, riferimenti */
+.ed-lsp-doc{max-width:min(560px,70vw);max-height:320px;overflow:auto;padding:6px 10px;font-size:12px;font-family:var(--sans);line-height:1.45}
+.cm-completionInfo .ed-lsp-doc{padding:0;max-height:none}
+.ed-lsp-doc p{margin:4px 0}
+.ed-lsp-doc code{font-family:var(--font);font-size:11.5px;background:var(--surface2);padding:0 3px;border-radius:3px}
+.ed-lsp-doc hr{border:none;border-top:1px solid var(--border);margin:6px 0}
+.ed-md-code{font-family:var(--font);font-size:12px;margin:2px 0 6px;white-space:pre-wrap;word-break:break-word;color:var(--text);background:none;padding:0}
+.ed-sig .ed-md-code{margin:0}
+.ed-sig-active{color:var(--ext-color)}
+.ed-sig-count{font-size:11px;color:var(--muted);margin-top:4px}
+.ed-lsp-unavailable,.ed-lsp-stopped{opacity:.65}
+.ed-lsp-error{color:var(--danger)}
+.ed-lsp-starting svg,.ed-lsp:not([class*="ed-lsp-"]) svg{animation:ed-spin 1s linear infinite}
+@keyframes ed-spin{to{transform:rotate(360deg)}}
+.ed-lsp-err{color:var(--danger);font-family:var(--font);font-size:12px;white-space:pre-wrap}
+.ed-locs{max-height:60vh;overflow:auto;width:min(640px,70vw);max-width:100%}

@@ -7,6 +7,7 @@ const path = require('path');
 const os = require('os');
 const { execFile, spawn } = require('child_process');
 const { Worker } = require('worker_threads');
+const { createLsp } = require('./lsp');
 
 const MAX_FILE = 2 * 1024 * 1024;  // oltre: non si apre nell'editor
 const MAX_ENTRIES = 2000;          // voci di una cartella mostrate
@@ -29,6 +30,8 @@ module.exports = function createEditor(ctx) {
     if (!p) throw ctx.error(404, 'project_not_found', { project: String(id) });
     return p;
   };
+  // language server dei provider (lsp.js), più sotto dopo resolve
+  let lsp = null;
 
   // percorso relativo ("" la radice) → assoluto, reale, dentro il progetto
   function resolve(p, rel) {
@@ -156,7 +159,7 @@ module.exports = function createEditor(ctx) {
     if (isBinary(buf)) return res.json({ ...info, binary: true });
     let writable = true;
     try { fs.accessSync(real, fs.constants.W_OK); } catch { writable = false; }
-    res.json({ ...info, content: buf.toString('utf8'), writable, formatter: !!findPrettier(path.dirname(real)), linter: !!findEslint(path.dirname(real), real) });
+    res.json({ ...info, content: buf.toString('utf8'), writable, formatter: !!findPrettier(path.dirname(real)), linter: !!findEslint(path.dirname(real), real), languageServer: lsp.hasServer(real) });
   }
 
   function writeFile(req, res) {
@@ -424,6 +427,8 @@ module.exports = function createEditor(ctx) {
   // creare) il 423 del core, che il frontend gestisce chiedendo la password
   const requireVault = () => { if (ctx.vault.state() !== 'unlocked') ctx.vault.encrypt(''); };
   const locked = fn => async (req, res) => { requireVault(); return fn(req, res); };
+  lsp = createLsp(ctx, { project, resolve, maxFile: MAX_FILE });
+  const lspHandlers = Object.fromEntries(Object.entries(lsp.handlers).map(([k, fn]) => [k, locked(fn)]));
 
-  return { handlers: { tree: locked(tree), readFile: locked(readFile), writeFile: locked(writeFile), create: locked(create), rename: locked(rename), remove: locked(remove), gitStatus: locked(gitStatus), headFile: locked(headFile), files: locked(files), search: locked(search), locate: locked(locate), format: locked(format), lint: locked(lint), codemirror } };
+  return { handlers: { tree: locked(tree), readFile: locked(readFile), writeFile: locked(writeFile), create: locked(create), rename: locked(rename), remove: locked(remove), gitStatus: locked(gitStatus), headFile: locked(headFile), files: locked(files), search: locked(search), locate: locked(locate), format: locked(format), lint: locked(lint), codemirror, ...lspHandlers }, shutdown: () => lsp.shutdown() };
 };

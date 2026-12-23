@@ -536,6 +536,7 @@ export default {
       try { await api.remove(p); } catch (e) { if (!e.vault) toast(e.message, 'error'); return; }
       keepEditorState();
       const active = tabs[current];
+      for (const tb of tabs) if (under(tb.path, p)) lspClose(tb);
       tabs = tabs.filter(tb => !under(tb.path, p));
       current = active && tabs.includes(active) ? tabs.indexOf(active) : tabs.length ? Math.min(Math.max(current, 0), tabs.length - 1) : -1;
       for (const d of [...expanded]) if (under(d, p)) expanded.delete(d);
@@ -565,14 +566,15 @@ export default {
     async function loadInto(tab) {
       try {
         const r = await api.read(tab.path, !tab.restored);
-        Object.assign(tab, { size: r.size, mtime: r.mtime, writable: r.writable !== false, formatter: !!r.formatter, linter: !!r.linter });
+        Object.assign(tab, { size: r.size, mtime: r.mtime, writable: r.writable !== false, formatter: !!r.formatter, linter: !!r.linter, languageServer: !!r.languageServer });
         if (r.binary) tab.kind = 'binary';
         else if (r.tooLarge) { tab.kind = 'tooLarge'; tab.limit = r.limit; }
         else {
           Object.assign(tab, { kind: 'text', content: r.content, crlf: r.content.includes('\r\n'), indent: indentUnit(r.content), wasDirty: false, lintError: null });
           // testo nuovo: stato (e cronologia di annulla) rifatto; la posizione resta
           if (editor?.tab === tab) { editor.view.destroy(); editor = null; }
-          delete tab.state; delete tab.cfg;
+          delete tab.state; delete tab.cfg; delete tab.eslintCache;
+          if (tab.lsp) tab.lsp.dead = true; // riaperto con il testo nuovo
           ensureState(tab);
         }
         tab.retry = false;
@@ -603,6 +605,7 @@ export default {
       i = tabs.indexOf(tab); // nel frattempo le schede possono essere cambiate
       if (i < 0) return;
       keepEditorState();
+      lspClose(tab);
       tabs.splice(i, 1);
       if (current >= tabs.length || i < current) current = Math.max(0, current - (i <= current ? 1 : 0));
       if (!tabs.length) current = -1;
@@ -659,13 +662,13 @@ export default {
     });
     const langExtension = lang => { try { return CM.languages[lang]?.() || []; } catch { return []; } };
     const tabConfig = tb => ({
-      lang: tb.lang || '', indent: tb.indent || '  ', readOnly: !tb.writable, lint: !!tb.linter, phrases: langStamp,
+      lang: tb.lang || '', indent: tb.indent || '  ', readOnly: !tb.writable, lint: !!(tb.linter || tb.languageServer), phrases: langStamp,
     });
     const cfgExtension = (key, tb) => {
       if (key === 'lang') return langExtension(tb.lang);
       if (key === 'indent') return CM.indentUnit.of(tb.indent || '  ');
       if (key === 'readOnly') return CM.EditorState.readOnly.of(!tb.writable);
-      if (key === 'lint') return tb.linter ? CM.linter(view => runLint(tb, view), { delay: 900 }) : [];
+      if (key === 'lint') return tb.linter || tb.languageServer ? CM.linter(view => runLint(tb, view), { delay: 900 }) : [];
       return CM.EditorState.phrases.of(cmPhrases());
     };
 
@@ -836,18 +839,391 @@ export default {
 
     // ---- ESLint del progetto ----
 
+    // problemi del file: ESLint del progetto (rifatto solo se il testo è cambiato) e language server
     async function runLint(tab, view) {
       const state = view.state;
-      let r;
-      try { r = await api.lint({ path: tab.path, content: diskText(tab, state.doc.toString()) }); }
-      catch (e) { tab.lintError = e.vault ? null : e.message; queueStatus(); return []; }
-      tab.lintError = r.error || null;
-      tab.lintVersion = r.eslint || null;
+      let eslint = [];
+      if (tab.linter) {
+        if (tab.eslintCache?.doc === state.doc) eslint = tab.eslintCache.list;
+        else {
+          let r = null;
+          try { r = await api.lint({ path: tab.path, content: diskText(tab, state.doc.toString()) }); }
+          catch (e) { tab.lintError = e.vault ? null : e.message; }
+          if (r) {
+            tab.lintError = r.error || null;
+            tab.lintVersion = r.eslint || null;
+            eslint = r.diagnostics.map(d => {
+              const [from, to] = diagnosticRange(state.doc, d);
+              return { from, to, severity: d.severity, message: d.message, source: d.rule ? `ESLint · ${d.rule}` : 'ESLint' };
+            });
+            tab.eslintCache = { doc: state.doc, list: eslint };
+          }
+        }
+      }
       queueStatus();
-      return r.diagnostics.map(d => {
-        const [from, to] = diagnosticRange(state.doc, d);
-        return { from, to, severity: d.severity, message: d.message, source: d.rule ? `ESLint · ${d.rule}` : 'ESLint' };
+      return [...eslint, ...lspDiagnostics(tab, view.state)];
+    }
+
+    // ---- language server dei provider (vedi LSP.md) ----
+
+    const KINDS = [null, 'text', 'method', 'function', 'class', 'property', 'variable', 'class', 'interface', 'namespace', 'property', 'constant', 'constant', 'enum', 'keyword', 'text', 'constant', 'text', 'variable', 'text', 'enum', 'constant', 'class', 'variable', 'keyword', 'type'];
+    const pick = v => (typeof v === 'string' ? v : v && typeof v === 'object' ? (ctx.i18n?.pick ? ctx.i18n.pick(v) : v.en || Object.values(v)[0]) : '') || '';
+    const reasonText = v => (!v ? '' : typeof v === 'string' ? v : ctx.ui.errorText ? ctx.ui.errorText(v) : v.error || '');
+    const lspPath = id => `/projects/${encodeURIComponent(id)}/lsp`;
+    const lspApi = (op, body, prompt = false) => guarded(() => ctx.api.post(`${lspPath(projectId)}/${op}`, body), prompt);
+    // posizioni: LSP { line, character } (da 0, UTF-16 come CodeMirror) ↔ offset nel documento
+    const toLsp = (doc, pos) => { const l = doc.lineAt(pos); return { line: l.number - 1, character: pos - l.from }; };
+    const fromLsp = (doc, p) => { const l = doc.line(Math.min(Math.max(1, (p?.line ?? 0) + 1), doc.lines)); return Math.min(l.from + Math.max(0, p?.character ?? 0), l.to); };
+    const readyServers = (tab, cap) => (tab?.lsp?.servers || []).filter(s => s.state === 'ready' && (!cap || s.capabilities?.[cap]));
+
+    // stato e problemi dei server: uno stream per il progetto, aperto al primo file con un server
+    let lspEvents = null, lspEventsProject = null;
+    // problemi dei server per file: percorso → server → elenco (arrivano anche prima della risposta di open)
+    const lspDiags = new Map();
+    const diagsOf = p => { if (!lspDiags.has(p)) lspDiags.set(p, new Map()); return lspDiags.get(p); };
+    function lspListen() {
+      if (lspEvents && lspEventsProject === projectId) return;
+      lspEvents?.();
+      lspDiags.clear();
+      lspEventsProject = projectId;
+      const id = projectId;
+      lspEvents = ctx.api.events(`${lspPath(id)}/events`, ev => { if (id === projectId) onLspEvent(ev); }, () => { if (lspEventsProject === id) { lspEvents = null; lspEventsProject = null; } }, { reconnect: true });
+    }
+    function lspStopListening() { lspEvents?.(); lspEvents = null; lspEventsProject = null; }
+    function onLspEvent({ type, data }) {
+      if (type === 'diagnostics') {
+        const d = diagsOf(data.path);
+        if (data.diagnostics.length) d.set(data.server, data.diagnostics); else d.delete(data.server);
+        if (editor?.tab.path === data.path) refreshDiagnostics();
+      } else if (type === 'state') {
+        for (const tab of tabs) {
+          const s = tab.lsp?.servers.find(x => x.key === data.key);
+          if (!s) continue;
+          Object.assign(s, { state: data.state, error: data.error });
+          if (data.state !== 'ready') { tab.lsp.dead = true; diagsOf(tab.path).delete(data.key); }
+        }
+        if (editor && tabs[current] === editor.tab) { refreshDiagnostics(); queueStatus(); }
+      }
+    }
+
+    // file aperto nei server che lo riguardano (di nuovo se un server si è fermato o il file ha cambiato nome)
+    async function lspOpen(tab) {
+      if (!tab.languageServer || tab.kind !== 'text' || !stateOf(tab) || tab.lspOpening) return;
+      if (tab.lsp && !tab.lsp.dead && tab.lsp.path === tab.path) return;
+      if (tab.lsp && tab.lsp.path !== tab.path) { lspApi('close', { path: tab.lsp.path }).catch(() => {}); tab.lsp = null; }
+      lspListen();
+      tab.lspOpening = true;
+      queueStatus();
+      const doc = stateOf(tab).doc;
+      let r;
+      try { r = await lspApi('open', { path: tab.path, content: doc.toString(), locale: ctx.i18n?.lang || undefined }); }
+      catch (e) { tab.lspOpening = false; tab.lsp = { path: tab.path, servers: [], sent: doc, error: e.vault ? null : e.message, dead: false }; queueStatus(); return; }
+      tab.lspOpening = false;
+      if (!tabs.includes(tab)) return;
+      tab.lsp = { path: tab.path, servers: r.servers, sent: doc, dead: false };
+      const known = diagsOf(tab.path);
+      for (const d of r.diagnostics) if (!known.has(d.server)) known.set(d.server, d.diagnostics);
+      // cambiato mentre si apriva: il testo nuovo
+      if (stateOf(tab) && !stateOf(tab).doc.eq(doc)) lspSync(tab);
+      if (editor?.tab === tab) { syncConfig(editor.view, tab); refreshDiagnostics(); }
+      queueStatus();
+    }
+    // testo dell'editor mandato ai server (prima di ogni richiesta e poco dopo ogni modifica)
+    function lspSync(tab) {
+      const st = stateOf(tab);
+      if (!tab.lsp || tab.lsp.dead || !st || !readyServers(tab).length) return Promise.resolve();
+      if (st.doc === tab.lsp.sent || st.doc.eq(tab.lsp.sent)) { tab.lsp.sent = st.doc; return tab.lsp.syncing || Promise.resolve(); }
+      const doc = st.doc;
+      tab.lsp.sent = doc;
+      const prev = tab.lsp.syncing || Promise.resolve();
+      tab.lsp.syncing = prev.then(() => lspApi('change', { path: tab.path, content: doc.toString() })).catch(() => {});
+      return tab.lsp.syncing;
+    }
+    let lspSyncTimer = null;
+    function scheduleLspSync(tab) {
+      clearTimeout(lspSyncTimer);
+      if (tab.lsp?.dead) { lspOpen(tab); return; }
+      lspSyncTimer = setTimeout(() => lspSync(tab), 300);
+    }
+    function lspClose(tab) {
+      if (!tab.lsp) return;
+      lspApi('close', { path: tab.lsp.path }).catch(() => {});
+      tab.lsp = null;
+    }
+    // una richiesta a un server, con il testo allineato prima; null se non risponde
+    async function lspRequest(tab, server, method, params) {
+      await lspSync(tab);
+      try { return (await lspApi('request', { server: server.key, path: tab.path, method, params })).result; }
+      catch (e) {
+        if (e.status === 409) { tab.lsp.dead = true; lspOpen(tab); }
+        else if (!e.vault && e.status !== 504) console.warn('[editor] lsp', method, e.message);
+        return null;
+      }
+    }
+
+    // problemi arrivati dai server fuori dal giro del linter: messi subito nella vista, con quelli
+    // di ESLint dell'ultimo controllo (forceLinting rilancia il linter solo se ha un controllo in sospeso)
+    function refreshDiagnostics() {
+      if (!editor) return;
+      const { view, tab } = editor;
+      const eslint = tab.eslintCache?.doc === view.state.doc ? tab.eslintCache.list : [];
+      view.dispatch(CM.setDiagnostics(view.state, [...eslint, ...lspDiagnostics(tab, view.state)]));
+      queueStatus();
+    }
+    // problemi dei server nel formato di @codemirror/lint
+    const SEVERITY = [null, 'error', 'warning', 'info', 'hint'];
+    function lspDiagnostics(tab, state) {
+      if (!tab.lsp) return [];
+      const out = [];
+      for (const [key, list] of lspDiags.get(tab.path) || []) {
+        if (!tab.lsp.servers.some(s => s.key === key && s.state === 'ready')) continue;
+        const title = pick(tab.lsp.servers.find(s => s.key === key)?.title) || 'LSP';
+        for (const d of list) {
+          const from = fromLsp(state.doc, d.range?.start), to = Math.max(from, fromLsp(state.doc, d.range?.end));
+          out.push({ from, to: to === from ? Math.min(from + 1, state.doc.lineAt(from).to) : to, severity: SEVERITY[d.severity] || 'error', message: d.message, source: d.code != null ? `${title} · ${d.code}` : title });
+        }
+      }
+      return out;
+    }
+
+    // testo in markdown dei server (hover, documentazione): blocchi di codice, `codice`, **grassetto**
+    function mdHtml(md) {
+      const inline = s => esc(s).replace(/`([^`]+)`/g, '<code>$1</code>').replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>').replace(/(^|\W)[*_]([^*_\s][^*_]*)[*_](?=\W|$)/g, '$1<i>$2</i>').replace(/\[([^\]]+)\]\([^)]*\)/g, '$1');
+      return String(md).split(/```/).map((part, i) => {
+        if (i % 2) return `<pre class="ed-md-code">${esc(part.replace(/^[\w+-]*\n/, '').replace(/\n$/, ''))}</pre>`;
+        return part.split(/\n{2,}/).map(p => p.trim()).filter(Boolean).map(p => `<p>${inline(p).replace(/\n/g, '<br>')}</p>`).join('');
+      }).join('');
+    }
+    const mdOf = v => (typeof v === 'string' ? v : v?.kind === 'plaintext' ? '```\n' + v.value + '\n```' : v?.value ?? (Array.isArray(v) ? v.map(mdOf).join('\n\n') : v?.language ? '```\n' + v.value + '\n```' : ''));
+    const docDom = (detail, documentation) => {
+      const dom = document.createElement('div');
+      dom.className = 'ed-lsp-doc';
+      dom.innerHTML = `${detail ? `<pre class="ed-md-code">${esc(detail)}</pre>` : ''}${documentation ? mdHtml(mdOf(documentation)) : ''}`;
+      return dom;
+    };
+
+    // completamento: quello dei server, al posto delle parole del file
+    async function lspCompletion(context) {
+      const tab = editor?.tab;
+      const list = readyServers(tab, 'completion');
+      if (!list.length) return null;
+      const word = context.matchBefore(/[\w$]*/);
+      const before = context.state.sliceDoc(Math.max(0, word.from - 1), word.from);
+      const trigger = list.some(s => s.capabilities.completion.triggerCharacters.includes(before)) ? before : null;
+      if (!context.explicit && word.from === word.to && !trigger) return null;
+      const position = toLsp(context.state.doc, context.pos);
+      const results = await Promise.all(list.map(async s => [s, await lspRequest(tab, s, 'textDocument/completion', { position, context: trigger && word.from === word.to ? { triggerKind: 2, triggerCharacter: trigger } : { triggerKind: context.explicit ? 1 : 3 } })]));
+      if (context.aborted || editor?.tab !== tab) return null;
+      const options = [];
+      for (const [s, res] of results) {
+        const items = Array.isArray(res) ? res : res?.items || [];
+        const sorted = items.map((it, i) => [it.sortText ?? it.label, i]).sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : a[1] - b[1]));
+        const rank = new Map(sorted.map(([, i], r) => [i, r]));
+        items.slice(0, 2000).forEach((it, i) => {
+          let resolved = null;
+          const resolve = () => (resolved ||= s.capabilities.completion.resolve && !it.documentation ? lspRequest(tab, s, 'completionItem/resolve', it).then(r => r || it) : Promise.resolve(it));
+          options.push({
+            label: it.label,
+            detail: it.labelDetails?.detail || (it.detail && it.detail.length < 60 ? it.detail : undefined),
+            type: KINDS[it.kind] || 'text',
+            boost: Math.max(-99, 99 - Math.round((rank.get(i) / Math.max(1, items.length)) * 198)),
+            info: () => resolve().then(r => ((r.detail && r.detail !== it.label) || r.documentation ? docDom(r.detail, r.documentation) : null)),
+            apply: (view, completion, from, to) => {
+              const text = it.textEdit?.newText ?? it.insertText ?? it.label;
+              const start = it.textEdit?.range ? Math.min(from, fromLsp(view.state.doc, it.textEdit.range.start)) : it.textEdit?.insert ? Math.min(from, fromLsp(view.state.doc, it.textEdit.insert.start)) : from;
+              view.dispatch({ ...CM.insertCompletionText(view.state, text, start, to), annotations: CM.pickedCompletion.of(completion) });
+              // import aggiunti (sopra il punto in cui si scrive)
+              resolve().then(r => {
+                const extra = (r.additionalTextEdits || it.additionalTextEdits || []).map(e => ({ from: fromLsp(view.state.doc, e.range.start), to: fromLsp(view.state.doc, e.range.end), insert: e.newText })).filter(c => c.to <= start);
+                if (extra.length && editor?.view === view) view.dispatch({ changes: extra, userEvent: 'input.complete' });
+              });
+            },
+          });
+        });
+      }
+      return { from: word.from, options, validFor: /^[\w$]*$/ };
+    }
+
+    // hover: tipo e documentazione del simbolo sotto il mouse
+    async function lspHover(view, pos) {
+      const tab = editor?.tab;
+      const list = readyServers(tab, 'hover');
+      if (!list.length || editor?.view !== view) return null;
+      const position = toLsp(view.state.doc, pos);
+      const res = (await Promise.all(list.map(s => lspRequest(tab, s, 'textDocument/hover', { position })))).filter(r => r?.contents && mdOf(r.contents));
+      if (!res.length || editor?.view !== view) return null;
+      const r0 = res[0].range;
+      return {
+        pos: r0 ? fromLsp(view.state.doc, r0.start) : pos, end: r0 ? fromLsp(view.state.doc, r0.end) : pos, above: true,
+        create: () => { const dom = docDom(null, null); dom.innerHTML = res.map(r => mdHtml(mdOf(r.contents))).join('<hr>'); return { dom }; },
+      };
+    }
+
+    // firma della funzione mentre si scrivono gli argomenti
+    let setSignature = null, signatureField = null, sigTimer = null;
+    function signatureExtensions() {
+      setSignature = CM.StateEffect.define();
+      signatureField = CM.StateField.define({
+        create: () => null,
+        update(v, tr) {
+          for (const e of tr.effects) if (e.is(setSignature)) return e.value;
+          return v && tr.docChanged ? { ...v, pos: tr.changes.mapPos(v.pos) } : v;
+        },
+        provide: f => CM.showTooltip.from(f, v => (v ? { pos: v.pos, above: true, strictSide: false, create: () => ({ dom: v.dom }) } : null)),
       });
+      return signatureField;
+    }
+    function signatureDom(help) {
+      const sig = help.signatures?.[help.activeSignature ?? 0] || help.signatures?.[0];
+      if (!sig) return null;
+      const label = sig.label;
+      const ap = sig.activeParameter ?? help.activeParameter ?? 0;
+      const param = sig.parameters?.[ap];
+      let html = esc(label);
+      if (param) {
+        let a = -1, b = -1;
+        if (Array.isArray(param.label)) [a, b] = param.label;
+        else if (typeof param.label === 'string') { a = label.indexOf(param.label); b = a + param.label.length; }
+        if (a >= 0) html = `${esc(label.slice(0, a))}<b class="ed-sig-active">${esc(label.slice(a, b))}</b>${esc(label.slice(b))}`;
+      }
+      const dom = document.createElement('div');
+      dom.className = 'ed-lsp-doc ed-sig';
+      const docText = param?.documentation || sig.documentation;
+      dom.innerHTML = `<pre class="ed-md-code">${html}</pre>${docText ? mdHtml(mdOf(docText)) : ''}${help.signatures.length > 1 ? `<div class="ed-sig-count">${esc(t('lsp.signatures', { index: fmt.number((help.activeSignature ?? 0) + 1), count: fmt.number(help.signatures.length) }))}</div>` : ''}`;
+      return dom;
+    }
+    async function showSignature(view, triggerCharacter, isRetrigger) {
+      const tab = editor?.tab;
+      const s = readyServers(tab, 'signatureHelp')[0];
+      if (!s) return false;
+      if (isRetrigger && !view.state.field(signatureField)) return true; // chiusa nel frattempo
+      const pos = view.state.selection.main.head;
+      const help = await lspRequest(tab, s, 'textDocument/signatureHelp', { position: toLsp(view.state.doc, pos), context: { triggerKind: triggerCharacter ? 2 : 1, isRetrigger: !!isRetrigger, ...(triggerCharacter ? { triggerCharacter } : {}) } });
+      if (editor?.view !== view || view.state.selection.main.head !== pos || (isRetrigger && !view.state.field(signatureField))) return true;
+      const dom = help && signatureDom(help);
+      view.dispatch({ effects: setSignature.of(dom ? { pos, dom } : null) });
+      return true;
+    }
+    // dopo una modifica: carattere che apre (o riapre) la firma, o firma già aperta da aggiornare
+    function signatureAfter(u) {
+      const s = readyServers(editor?.tab, 'signatureHelp')[0];
+      if (!s || !u.docChanged || !u.transactions.some(tr => tr.isUserEvent('input') || tr.isUserEvent('delete'))) {
+        if (u.selectionSet && !u.docChanged && u.state.field(signatureField)) {
+          clearTimeout(sigTimer); sigTimer = setTimeout(() => editor && showSignature(editor.view, null, true), 150);
+        }
+        return;
+      }
+      const head = u.state.selection.main.head;
+      const ch = u.state.sliceDoc(head - 1, head);
+      const open = !!u.state.field(signatureField);
+      const { triggerCharacters, retriggerCharacters } = s.capabilities.signatureHelp;
+      if (ch === ')' && open) { u.view.dispatch({ effects: setSignature.of(null) }); return; }
+      if (triggerCharacters.includes(ch) || (open && retriggerCharacters.includes(ch)) || open) {
+        clearTimeout(sigTimer);
+        const tc = triggerCharacters.includes(ch);
+        sigTimer = setTimeout(() => editor && showSignature(editor.view, tc || retriggerCharacters.includes(ch) ? ch : null, open), tc ? 0 : 150);
+      }
+    }
+    const closeSignature = view => { clearTimeout(sigTimer); if (!view.state.field(signatureField, false)) return false; view.dispatch({ effects: setSignature.of(null) }); return true; };
+
+    // vai alla definizione, riferimenti, rinomina
+    function openLocation(loc) {
+      if (!loc) return;
+      if (loc.outside) { toast(t('lsp.outside', { file: loc.outside }), 'info'); return; }
+      const start = loc.range?.start || { line: 0, character: 0 };
+      openFile(loc.path, { line: start.line + 1, column: start.character + 1 });
+    }
+    async function goDefinition(pos) {
+      if (!editor) return false;
+      const tab = editor.tab;
+      const list = readyServers(tab, 'definition');
+      if (!list.length) return false;
+      const position = toLsp(editor.view.state.doc, pos ?? editor.view.state.selection.main.head);
+      const found = (await Promise.all(list.map(s => lspRequest(tab, s, 'textDocument/definition', { position })))).flat().filter(Boolean);
+      const seen = new Set();
+      const unique = found.filter(l => { const k = `${l.path || l.outside}:${l.range?.start.line}:${l.range?.start.character}`; if (seen.has(k)) return false; seen.add(k); return true; });
+      if (!unique.length) toast(t('lsp.noDefinition'), 'info');
+      else if (unique.length === 1) openLocation(unique[0]);
+      else pickLocation(t('lsp.definitions'), unique);
+      return true;
+    }
+    async function findReferences() {
+      if (!editor) return false;
+      const tab = editor.tab;
+      const s = readyServers(tab, 'references')[0];
+      if (!s) return false;
+      const res = await lspRequest(tab, s, 'textDocument/references', { position: toLsp(editor.view.state.doc, editor.view.state.selection.main.head), context: { includeDeclaration: true } });
+      if (!res?.length) { toast(t('lsp.noReferences'), 'info'); return true; }
+      pickLocation(t('lsp.references', { count: res.length }), res);
+      return true;
+    }
+    // elenco di posizioni per file in una finestra; un clic apre il file alla riga
+    function pickLocation(title, list) {
+      const byFile = new Map();
+      list.forEach((l, i) => { const f = l.path || l.outside; if (!byFile.has(f)) byFile.set(f, []); byFile.get(f).push(i); });
+      const onClickL = e => {
+        const b = e.target.closest?.('[data-loc]');
+        if (!b) return;
+        ctx.ui.closeModal();
+        openLocation(list[Number(b.dataset.loc)]);
+      };
+      const onModal = e => { if (e.detail?.open || e.detail?.ext !== 'editor') return; document.removeEventListener('click', onClickL, true); document.removeEventListener('ui:modal', onModal); };
+      document.addEventListener('click', onClickL, true);
+      document.addEventListener('ui:modal', onModal);
+      ctx.ui.openModal(title, `<div class="ed-locs">${[...byFile].map(([file, idx]) => `<div class="ed-res-file" title="${esc(file)}">${icon('file')}<span class="ed-res-name">${esc(baseName(file))}</span><span class="ed-res-dir">${esc(parentOf(file))}</span><span class="ed-res-count">${fmt.number(idx.length)}</span></div>
+        ${idx.map(i => { const l = list[i]; return `<button type="button" class="ed-hit" data-loc="${i}"><span class="ed-hit-line">${fmt.number((l.range?.start.line ?? 0) + 1)}</span><span class="ed-hit-text">${esc((l.text ?? '').trim() || (l.outside ? t('lsp.outsideShort') : ''))}</span></button>`; }).join('')}`).join('')}</div>`,
+      `<button class="btn btn-ghost" onclick="UI.closeModal()">${esc(ctx.ui.t('core.action.close'))}</button>`);
+    }
+    async function renameSymbol() {
+      if (!editor) return false;
+      const tab = editor.tab;
+      const s = readyServers(tab, 'rename')[0];
+      if (!s || !tab.writable) return false;
+      const { view } = editor;
+      const head = view.state.selection.main.head;
+      const position = toLsp(view.state.doc, head);
+      let name = '';
+      if (s.capabilities.prepareRename) {
+        const p = await lspRequest(tab, s, 'textDocument/prepareRename', { position });
+        if (!p) { toast(t('lsp.cannotRename'), 'info'); return true; }
+        const range = p.range || (p.start ? p : null);
+        name = p.placeholder ?? (range ? view.state.sliceDoc(fromLsp(view.state.doc, range.start), fromLsp(view.state.doc, range.end)) : '');
+      }
+      if (!name) { const w = view.state.wordAt(head); name = w ? view.state.sliceDoc(w.from, w.to) : ''; }
+      const newName = await askName(t('lsp.renameTitle', { name }), name, t('lsp.rename'), { selectAll: true });
+      if (!newName || newName === name || editor?.tab !== tab) return true;
+      const res = await lspRequest(tab, s, 'textDocument/rename', { position, newName });
+      if (!res || res.unsupported || !res.changes?.length) { toast(t(res?.unsupported ? 'lsp.renameUnsupported' : 'lsp.cannotRename'), 'info'); return true; }
+      const out = res.changes.find(c => c.outside);
+      if (out) { toast(t('lsp.renameOutside', { file: out.outside }), 'error'); return true; }
+      let edits = 0;
+      for (const c of res.changes) {
+        let tb = tabs.find(x => x.path === c.path);
+        if (!tb) {
+          tb = { path: c.path, kind: 'loading', lang: languageOf(c.path), scroll: [0, 0], sel: [0, 0] };
+          tabs.push(tb);
+          await loadInto(tb);
+        }
+        const st = stateOf(tb);
+        if (!st || !tb.writable) continue;
+        const changes = c.edits.map(e => ({ from: fromLsp(st.doc, e.range.start), to: fromLsp(st.doc, e.range.end), insert: e.newText }));
+        edits += changes.length;
+        if (editor?.tab === tb) editor.view.dispatch({ changes, userEvent: 'input.rename' });
+        else { tb.state = st.update({ changes, userEvent: 'input.rename' }).state; tb.wasDirty = !tb.state.doc.eq(tb.savedDoc); if (tb.lsp) lspSync(tb); else if (tb.languageServer) lspOpen(tb); }
+      }
+      renderTabs(); renderTree();
+      toast(t('lsp.renamed', { count: edits, files: fmt.number(res.changes.length) }), 'success');
+      return true;
+    }
+    async function restartServers(tab) {
+      const list = tab.lsp?.servers || [];
+      const rows = list.map(s => `<p><b>${esc(pick(s.title) || s.key)}</b> · ${esc(t(`lsp.state.${s.state}`))}${s.error ? `<br><span class="ed-lsp-err">${esc(reasonText(s.error))}</span>` : ''}</p>`).join('');
+      const keys = list.filter(s => s.state !== 'unavailable').map(s => s.key);
+      const choice = await askChoice(t('lsp.title'), null, keys.length ? [{ id: 'restart', label: t('lsp.restart'), cls: 'btn-primary', icon: 'rotate-ccw' }] : [], { html: rows || esc(tab.lsp?.error || ''), cancel: 'core.action.close' });
+      if (choice !== 'restart') return;
+      for (const key of keys) await lspApi('restart', { server: key }, true).catch(e => toast(e.message, 'error'));
+      for (const tb of tabs) if (tb.lsp?.servers.some(s => keys.includes(s.key))) tb.lsp.dead = true;
+      if (editor) lspOpen(editor.tab);
     }
 
     // ---- creazione ----
@@ -867,17 +1243,42 @@ export default {
         { key: 'Mod-Shift-\\', run: CM.cursorMatchingBracket },
         { key: 'Mod-Shift-|', run: CM.cursorMatchingBracket },
         { key: 'Mod-Shift-m', run: CM.openLintPanel },
+        { key: 'F12', run: () => { goDefinition(); return !!readyServers(editor?.tab, 'definition').length; } },
+        { key: 'Shift-F12', run: () => { findReferences(); return !!readyServers(editor?.tab, 'references').length; } },
+        { key: 'F2', run: () => { renameSymbol(); return !!readyServers(editor?.tab, 'rename').length; } },
+        { key: 'Mod-Shift-Space', run: view => { showSignature(view); return !!readyServers(editor?.tab, 'signatureHelp').length; } },
         { key: 'F8', run: CM.nextDiagnostic },
         CM.indentWithTab,
       ];
       return [
+        // prima del keymap del completamento (anche lui a precedenza massima), che con un completamento
+        // in attesa si prenderebbe Esc
+        CM.Prec.highest(CM.keymap.of([{ key: 'Escape', run: view => closeSignature(view) }])),
         CM.lineNumbers(), CM.highlightActiveLineGutter(), CM.foldGutter(), changesExtensions(), CM.lintGutter(),
         CM.highlightSpecialChars(), CM.history(), CM.drawSelection(), CM.dropCursor(),
         CM.EditorState.allowMultipleSelections.of(true), CM.indentOnInput(), CM.bracketMatching(), CM.closeBrackets(),
-        CM.autocompletion({ activateOnTyping: true, maxRenderedOptions: 60 }),
-        // parole del file come completamenti, insieme a quelle del linguaggio
-        CM.EditorState.languageData.of(() => [{ autocomplete: CM.completeAnyWord }]),
-        CM.rectangularSelection(), CM.crosshairCursor(), CM.highlightActiveLine(), CM.highlightSelectionMatches(),
+        CM.autocompletion({ activateOnTyping: true, maxRenderedOptions: 80 }),
+        // completamenti del language server, se c'è; altrimenti le parole del file (sempre con
+        // quelle del linguaggio)
+        CM.EditorState.languageData.of(() => [{ autocomplete: c => (readyServers(editor?.tab, 'completion').length ? null : CM.completeAnyWord(c)) }, { autocomplete: lspCompletion }]),
+        CM.hoverTooltip(lspHover, { hoverTime: 350 }),
+        signatureExtensions(),
+        // Alt+clic aggiunge un cursore, Maiusc+Alt+trascina seleziona un rettangolo, Ctrl/⌘+clic
+        // va alla definizione (come VS Code)
+        CM.EditorView.clickAddsSelectionRange.of(e => e.altKey && !e.shiftKey),
+        CM.rectangularSelection({ eventFilter: e => e.altKey && e.shiftKey }),
+        CM.EditorView.domEventHandlers({
+          mousedown(e, view) {
+            if (!(isMac ? e.metaKey : e.ctrlKey) || e.altKey || e.shiftKey || e.button !== 0 || !readyServers(editor?.tab, 'definition').length) return false;
+            const pos = view.posAtCoords({ x: e.clientX, y: e.clientY });
+            if (pos == null) return false;
+            e.preventDefault();
+            view.dispatch({ selection: { anchor: pos } });
+            goDefinition(pos);
+            return true;
+          },
+        }),
+        CM.highlightActiveLine(), CM.highlightSelectionMatches(),
         CM.syntaxHighlighting(highlightStyle()),
         CM.search({ top: true, createPanel: view => createFindPanel(view) }),
         CM.keymap.of([...CM.closeBracketsKeymap, ...keys, ...CM.defaultKeymap, ...CM.historyKeymap, ...CM.foldKeymap, ...CM.completionKeymap, ...CM.lintKeymap]),
@@ -942,6 +1343,7 @@ export default {
       renderStatus();
       ensureHead(tab);
       computeChanges();
+      if (tab.languageServer) lspOpen(tab);
     }
 
     // ogni modifica o spostamento nella vista
@@ -960,7 +1362,9 @@ export default {
         tab.wasDirty = now;
         if (now !== was) { renderTabs(); renderTree(); }
         scheduleChanges();
+        if (tab.lsp) scheduleLspSync(tab);
       }
+      if (signatureField) signatureAfter(u);
       if (u.docChanged || u.selectionSet) { queueStatus(); if (find.open) queueFindCount(); }
       else if (u.transactions.some(tr => tr.effects.length)) { queueStatus(); if (find.open) queueFindCount(); }
     }
@@ -1363,8 +1767,9 @@ export default {
         ['Ctrl+G', t('keys.goto')], [`${m}+/`, t('keys.comment')], ['Shift+Alt+F', t('keys.format')],
         ['Tab / Shift+Tab', t('keys.indent')], [isMac ? '⌥↑ / ⌥↓' : 'Alt+↑ / Alt+↓', t('keys.moveLines')],
         [isMac ? '⇧⌥↑ / ⇧⌥↓' : 'Shift+Alt+↑ / ↓', t('keys.duplicateLines')], [`${m}+Shift+K`, t('keys.deleteLines')],
-        [`${m}+D`, t('keys.selectNext')], [isMac ? '⌘+click' : 'Alt+click', t('keys.addCursor')],
-        [isMac ? '⌥+drag' : 'Alt+drag', t('keys.rectSelect')], ['Ctrl+Space', t('keys.complete')],
+        [`${m}+D`, t('keys.selectNext')], [isMac ? '⌥+click' : 'Alt+click', t('keys.addCursor')],
+        [isMac ? '⇧⌥+drag' : 'Shift+Alt+drag', t('keys.rectSelect')], ['Ctrl+Space', t('keys.complete')],
+        [`F12 / ${m}+click`, t('keys.definition')], ['Shift+F12', t('keys.references')], ['F2', t('keys.rename')], [`${m}+Shift+Space`, t('keys.signature')],
         [isMac ? '⌥⌘[ / ⌥⌘]' : 'Ctrl+Shift+[ / ]', t('keys.fold')], [`${m}+Shift+\\`, t('keys.bracket')],
         [`${m}+Shift+M / F8`, t('keys.problems')], [`${m}+Z / ${m}+Shift+Z`, t('keys.undo')],
       ];
@@ -1386,19 +1791,28 @@ export default {
         pos = t('editor.position', { line: fmt.number(line.number), column: fmt.number(head - line.from + 1) });
         if (sel.ranges.length > 1) pos += ` · ${t('editor.cursors', { count: sel.ranges.length })}`;
         lines = t('editor.lines', { count: fmt.number(st.doc.lines) });
-        if (tab.linter && editor?.tab === tab) {
+        if ((tab.linter || readyServers(tab).length) && editor?.tab === tab) {
           const n = CM.diagnosticCount(st);
-          const title = tab.lintError ? t('lint.failed', { error: tab.lintError }) : t('lint.title', { version: tab.lintVersion || '' });
+          const title = tab.lintError ? t('lint.failed', { error: tab.lintError }) : [tab.linter ? t('lint.title', { version: tab.lintVersion || '' }) : '', ...readyServers(tab).map(s => t('lsp.problemsOf', { server: pick(s.title) }))].filter(Boolean).join('\n');
           problems = `<button class="btn btn-ghost btn-sm ed-lint ${tab.lintError ? 'ed-lint-err' : n ? 'ed-lint-some' : ''}" data-ed="lint" title="${esc(title)}">${icon(tab.lintError ? 'triangle-alert' : n ? 'circle-alert' : 'circle-check')} ${esc(tab.lintError ? t('lint.error') : t('lint.count', { count: n }))}</button>`;
         }
       }
       const lang = LANG_NAMES[tab.lang];
+      // language server del file: in avvio, pronto, non disponibile o fermo
+      const lspChips = !tab.languageServer ? '' : tab.lspOpening && !tab.lsp?.servers.length
+        ? `<button class="btn btn-ghost btn-sm ed-lsp" data-ed="lsp" title="${esc(t('lsp.starting'))}">${icon('loader-circle')} ${esc(t('lsp.starting'))}</button>`
+        : (tab.lsp?.servers || []).map(s => {
+          const ic = s.state === 'ready' ? 'braces' : s.state === 'unavailable' ? 'circle-slash' : s.state === 'starting' ? 'loader-circle' : 'circle-alert';
+          const title = `${pick(s.title)} · ${t(`lsp.state.${s.state}`)}${s.error ? ` — ${reasonText(s.error)}` : ''}`;
+          return `<button class="btn btn-ghost btn-sm ed-lsp ed-lsp-${esc(s.state)}" data-ed="lsp" title="${esc(title)}">${icon(ic)} ${esc(pick(s.title))}</button>`;
+        }).join('');
       const gs = gitOf(tab.path, false);
       el.innerHTML = `<span class="ed-status-path">${esc(tab.path)}</span>
         ${gs ? `<span class="ed-git-badge ed-git-${gs}">${esc(t(`git.${gs}`))}</span>` : ''}
         ${tab.writable ? '' : `<span class="ed-badge" title="${esc(t('editor.readOnlyTitle'))}">${icon('lock')} ${esc(t('editor.readOnly'))}</span>`}
         <span class="ed-status-sep"></span>
         ${problems}
+        ${lspChips}
         <span>${esc(pos)}</span>
         <span>${esc(lines)}</span>
         <span>${esc(lang || t('editor.plain'))}</span>
@@ -1417,6 +1831,7 @@ export default {
       else if (a === 'diff') openDiff(tab.path);
       else if (a === 'format') formatTab(tab);
       else if (a === 'keys') showKeys();
+      else if (a === 'lsp') restartServers(tab);
       else if (a === 'lint' && editor) {
         if (tab.lintError) toast(t('lint.failed', { error: tab.lintError }), 'error');
         else CM.openLintPanel(editor.view);
@@ -1466,7 +1881,8 @@ export default {
     this.unmount = () => {
       dropPathAction?.();
       clearInterval(gitTimer);
-      clearTimeout(changesTimer);
+      clearTimeout(changesTimer); clearTimeout(lspSyncTimer); clearTimeout(sigTimer);
+      lspStopListening();
       editor?.view.destroy();
       document.removeEventListener('keydown', onKey);
       window.removeEventListener('beforeunload', onUnload);

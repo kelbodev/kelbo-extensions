@@ -1,0 +1,52 @@
+# Language servers in the Editor
+
+The Editor talks the [Language Server Protocol](https://microsoft.github.io/language-server-protocol/) with servers that **other extensions provide**: the editor has the client (processes, protocol, the features in CodeMirror), a provider only says which files it handles and how to start its server. So a language is added or removed by installing an extension, and the editor stays the same.
+
+Official providers: [`lsp-typescript`](../lsp-typescript) (TypeScript and JavaScript).
+
+## What the user gets
+
+For a file handled by a running server (status bar chip with the server name):
+
+| Feature | How |
+|---|---|
+| Completion from the server (members, auto-imports with their `import`) | while typing, Ctrl+Space |
+| Type and documentation | hover |
+| Signature of the function, current parameter in bold | while writing the arguments, Ctrl/⌘+Shift+Space; Esc closes it |
+| Go to definition (also in other files of the project) | F12, Ctrl/⌘+click |
+| References, with the text of each line | Shift+F12 |
+| Rename across the project; the files open in tabs, to review and save | F2 |
+| Problems of the server, next to ESLint's | wavy underline, margin, status bar, Ctrl/⌘+Shift+M |
+
+Clicking the chip shows the state of each server (with the reason when it is not available or it failed) and restarts it. Results outside the project (for example a `.d.ts` in the TypeScript installation) are listed but not opened.
+
+## The `language-server` capability
+
+```json
+"provides": [{ "capability": "language-server", "id": "typescript", "title": "TypeScript", "handler": "typescript" }]
+```
+
+```js
+// server.js of the provider
+module.exports = ctx => ({
+  providers: {
+    typescript: {
+      extensions: ['.ts', '.tsx', '.js'],          // lowercase, with the dot
+      languageId: file => 'typescript',            // optional: LSP languageId of an absolute path
+      start({ root, file, project }) {             // may be async
+        return { command: process.execPath, args: ['/abs/path/server.js', '--stdio'] };
+      },
+    },
+  },
+});
+```
+
+- **`extensions`**: the files the server handles. Every provider whose list contains the file's extension is used, each with its own server (for example a language server and a linter server on the same file).
+- **`languageId(file)`**: optional; without it the editor sends a generic id.
+- **`start({ root, file, project })`**: called when the first file of the project with one of those extensions is opened. `root` is the project folder (also the server's working folder and its `rootUri`), `file` the absolute path of that file (for example to find the project's own tools from the file's folder up), `project` the project id. It returns:
+  - `{ command, args?, env?, initializationOptions?, settings? }`: `command` is an **absolute path** to an existing executable (`process.execPath` for a Node server), `args` strings, `env` added to the environment, `initializationOptions` sent in `initialize`, `settings` the configuration (sent with `workspace/didChangeConfiguration` and used to answer `workspace/configuration` by section);
+  - `{ unavailable: ctx.error(404, 'name', params) }` when the server cannot run for this project (the tool is not installed, for example): the reason is shown translated in the status bar, from the provider's `errors.<name>`. It is asked again after 30 seconds.
+- The server speaks LSP on **stdin/stdout** (`Content-Length` framing). One server per project and provider; it gets the open documents (full text at every change, also before saving), it is stopped after 15 minutes without open files, and after 3 crashes in 3 minutes it stays stopped until the user restarts it.
+- Diagnostics: both `textDocument/publishDiagnostics` and pull diagnostics (`textDocument/diagnostic`, as TypeScript 7 does) are supported.
+- The client accepts only the requests it uses (completion and resolve, hover, signature help, definition, type definition, references, prepare rename, rename); positions are UTF-16 as in LSP.
+- The routes are behind the master password like the rest of the editor; `ctx.providers()` is read at every start, so a provider that is switched off is not used for new servers.
