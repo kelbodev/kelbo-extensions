@@ -9,6 +9,7 @@ export { linter, lintGutter, setDiagnostics, lintKeymap, openLintPanel, closeLin
 export { tags } from '@lezer/highlight';
 
 import { javascript } from '@codemirror/lang-javascript';
+import { parseMixed } from '@lezer/common';
 import { html } from '@codemirror/lang-html';
 import { css } from '@codemirror/lang-css';
 import { sass } from '@codemirror/lang-sass';
@@ -24,7 +25,7 @@ import { java } from '@codemirror/lang-java';
 import { cpp } from '@codemirror/lang-cpp';
 import { go } from '@codemirror/lang-go';
 import { rust } from '@codemirror/lang-rust';
-import { StreamLanguage } from '@codemirror/language';
+import { StreamLanguage, LanguageSupport } from '@codemirror/language';
 import { shell } from '@codemirror/legacy-modes/mode/shell';
 import { properties } from '@codemirror/legacy-modes/mode/properties';
 import { toml } from '@codemirror/legacy-modes/mode/toml';
@@ -41,10 +42,41 @@ import { nginx } from '@codemirror/legacy-modes/mode/nginx';
 import { cmake } from '@codemirror/legacy-modes/mode/cmake';
 
 const legacy = mode => () => StreamLanguage.define(mode);
+
+// SQL dentro i template di JavaScript/TypeScript, colorato come SQL: template con il tag sql (anche
+// SQL, db.sql, un alias di String.raw…) o preceduti dal commento /*sql*/; le parti ${…} restano codice
+const sqlParser = sql().language.parser;
+const isSqlTag = text => /(^|\.)sql(\.\w+)?$/i.test(text.trim()); // sql, SQL, db.sql, sql.raw
+const isSqlComment = text => /^\/\*\s*sql\s*\*\/$/i.test(text.trim());
+const sqlInTemplates = parseMixed((ref, input) => {
+  if (ref.name !== 'TemplateString') return null;
+  const node = ref.node, parent = node.parent;
+  let isSql = false;
+  if (parent?.name === 'TaggedTemplateExpression' && parent.firstChild && parent.firstChild.to <= node.from) isSql = isSqlTag(input.read(parent.firstChild.from, parent.firstChild.to));
+  if (!isSql) {
+    const prev = (parent?.name === 'TaggedTemplateExpression' ? parent : node).prevSibling;
+    isSql = !!prev && prev.name === 'BlockComment' && isSqlComment(input.read(prev.from, prev.to));
+  }
+  if (!isSql) return null;
+  const overlay = [];
+  let from = node.from + 1;
+  for (let ch = node.firstChild; ch; ch = ch.nextSibling) {
+    if (ch.name !== 'Interpolation') continue;
+    if (ch.from > from) overlay.push({ from, to: ch.from });
+    from = ch.to;
+  }
+  const end = input.read(node.to - 1, node.to) === '`' ? node.to - 1 : node.to;
+  if (end > from) overlay.push({ from, to: end });
+  return overlay.length ? { parser: sqlParser, overlay } : null;
+});
+const scriptLanguage = options => {
+  const base = javascript(options);
+  return new LanguageSupport(base.language.configure({ wrap: sqlInTemplates }), base.support);
+};
 // nome del linguaggio (quello che l'editor ricava dal nome del file) → supporto di CodeMirror
 export const languages = {
-  javascript: () => javascript({ jsx: true }),
-  typescript: () => javascript({ typescript: true, jsx: true }),
+  javascript: () => scriptLanguage({ jsx: true }),
+  typescript: () => scriptLanguage({ typescript: true, jsx: true }),
   json: () => json(),
   html: () => html(),
   vue: () => html(),

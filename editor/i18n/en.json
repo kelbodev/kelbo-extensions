@@ -231,5 +231,17 @@
   "lsp.renamed": {
     "one": "{count} change in {files} files, to be saved",
     "other": "{count} changes in {files} files, to be saved"
-  }
+  },
+  "menu.definition": "Go to definition",
+  "menu.typeDefinition": "Go to type definition",
+  "menu.references": "Find references",
+  "menu.rename": "Rename symbol",
+  "menu.cut": "Cut",
+  "menu.copy": "Copy",
+  "menu.paste": "Paste",
+  "menu.comment": "Toggle comment",
+  "menu.format": "Format file",
+  "menu.showHints": "Show parameter names",
+  "menu.hideHints": "Hide parameter names",
+  "menu.clipboardDenied": "The browser does not allow the clipboard from here: use Ctrl/⌘+C, X or V"
 }

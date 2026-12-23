@@ -29,7 +29,8 @@ const LANGUAGE_IDS = {
 
 // richieste che il frontend può fare, con i parametri ammessi
 const POSITION_METHODS = new Set(['textDocument/completion', 'textDocument/hover', 'textDocument/signatureHelp', 'textDocument/definition', 'textDocument/typeDefinition', 'textDocument/references', 'textDocument/prepareRename', 'textDocument/rename']);
-const METHODS = new Set([...POSITION_METHODS, 'completionItem/resolve']);
+const METHODS = new Set([...POSITION_METHODS, 'completionItem/resolve', 'textDocument/inlayHint']);
+const MAX_HINTS = 2000;
 
 function createLsp(ctx, { project, resolve, maxFile }) {
   const servers = new Map();       // "<progetto>|<estensione>/<id>" → server
@@ -372,6 +373,11 @@ function createLsp(ctx, { project, resolve, maxFile }) {
     if (method === 'completionItem/resolve') {
       if (!params || typeof params !== 'object' || JSON.stringify(params).length > 200000) throw ctx.error(400, 'lsp_params');
       out = params;
+    } else if (method === 'textDocument/inlayHint') {
+      const okPos = q => q && Number.isInteger(q.line) && Number.isInteger(q.character) && q.line >= 0 && q.character >= 0;
+      const rg = params.range;
+      if (!rg || !okPos(rg.start) || !okPos(rg.end)) throw ctx.error(400, 'lsp_params');
+      out = { textDocument: { uri }, range: { start: { line: rg.start.line, character: rg.start.character }, end: { line: rg.end.line, character: rg.end.character } } };
     } else {
       const pos = params.position;
       if (!pos || !Number.isInteger(pos.line) || !Number.isInteger(pos.character) || pos.line < 0 || pos.character < 0) throw ctx.error(400, 'lsp_params');
@@ -389,6 +395,7 @@ function createLsp(ctx, { project, resolve, maxFile }) {
     catch (e) { throw ctx.error(e.timeout ? 504 : 502, 'lsp_failed', { error: e.message }); }
     if (['textDocument/definition', 'textDocument/typeDefinition', 'textDocument/references'].includes(method)) result = locations(s.root, result, method === 'textDocument/references');
     else if (method === 'textDocument/rename') result = workspaceEdit(s.root, result);
+    else if (method === 'textDocument/inlayHint') result = inlayHints(result);
     res.json({ result });
   }
 
@@ -408,6 +415,15 @@ function createLsp(ctx, { project, resolve, maxFile }) {
       if (withText && where.path && range) out.text = lineOf(where.path, range.start.line);
       return out;
     });
+  }
+  // InlayHint[] → [{ position, label, kind, left, right }] (label: testo, anche se il server lo dà a pezzi)
+  function inlayHints(result) {
+    return (Array.isArray(result) ? result : []).slice(0, MAX_HINTS).map(h => ({
+      position: h.position,
+      label: (Array.isArray(h.label) ? h.label.map(p => p?.value ?? '').join('') : String(h.label ?? '')).slice(0, 200),
+      kind: h.kind === 1 ? 'type' : h.kind === 2 ? 'parameter' : null,
+      left: !!h.paddingLeft, right: !!h.paddingRight,
+    })).filter(h => h.label && h.position && Number.isInteger(h.position.line) && Number.isInteger(h.position.character));
   }
   // WorkspaceEdit → { changes: [{ path | outside, edits: [{ range, newText }] }] }
   function workspaceEdit(root, edit) {
@@ -489,6 +505,7 @@ const CLIENT_CAPABILITIES = {
     rename: { prepareSupport: true },
     publishDiagnostics: { relatedInformation: false, versionSupport: false },
     diagnostic: { dynamicRegistration: false, relatedDocumentSupport: false },
+    inlayHint: { dynamicRegistration: false },
   },
   window: { workDoneProgress: false },
 };
@@ -505,6 +522,7 @@ function capabilitiesOf(c) {
     references: on(c.referencesProvider),
     rename: on(c.renameProvider),
     prepareRename: !!(c.renameProvider && typeof c.renameProvider === 'object' && c.renameProvider.prepareProvider),
+    inlayHint: !!c.inlayHintProvider,
   };
 }
 

@@ -88,6 +88,10 @@ async function exercise(project) {
   const ren = await req('textDocument/rename', { position: { line: 1, character: 7 }, newName: 'square' });
   assert.deepEqual(ren.changes.map(c => c.path), ['src/main.ts']);
   assert.equal(ren.changes[0].edits.length, 4);
+  // nomi dei parametri accanto agli argomenti: total([sq]) → "shapes:"
+  assert.ok(s.capabilities.inlayHint);
+  const hints = await req('textDocument/inlayHint', { range: { start: { line: 0, character: 0 }, end: { line: 4, character: 0 } } });
+  assert.ok(hints.some(h => h.kind === 'parameter' && /^shapes:?$/.test(h.label.trim()) && h.position.line === 3), JSON.stringify(hints));
   // dalla definizione, nell'altro file aperto: anche gli import
   const shapes = fs.readFileSync(path.join(dirs[project], 'src', 'shapes.ts'), 'utf8');
   assert.equal((await post(project, 'open', { path: 'src/shapes.ts', content: shapes })).status, 200);

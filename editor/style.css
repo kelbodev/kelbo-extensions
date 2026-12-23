@@ -150,3 +150,7 @@
 @keyframes ed-spin{to{transform:rotate(360deg)}}
 .ed-lsp-err{color:var(--danger);font-family:var(--font);font-size:12px;white-space:pre-wrap}
 .ed-locs{max-height:60vh;overflow:auto;width:min(640px,70vw);max-width:100%}
+/* nomi dei parametri e tipi suggeriti dal language server, dentro il codice */
+.ed .ed-hint{display:inline-block;padding:0 4px;margin:0 1px;border-radius:4px;background:color-mix(in srgb,var(--muted) 14%,transparent);color:var(--muted);font-size:.86em;line-height:1.35;vertical-align:baseline;opacity:.9;user-select:none;pointer-events:none}
+.ed .ed-hint-l{margin-left:4px}
+.ed .ed-hint-r{margin-right:4px}

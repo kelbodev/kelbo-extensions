@@ -31,6 +31,16 @@ function languageServerCli() {
   return path.join(path.dirname(pkgFile), bin);
 }
 
+// nomi dei parametri accanto agli argomenti (inlay hints), con le chiavi dei due server: quelle di
+// typescript-language-server (include…) e quelle di TypeScript 7 (come VS Code); niente nome quando
+// l'argomento si chiama già come il parametro
+const INLAY = {
+  includeInlayParameterNameHints: 'all',
+  includeInlayParameterNameHintsWhenArgumentMatchesName: false,
+  parameterNames: { enabled: 'all', suppressWhenArgumentMatchesName: true },
+};
+const SETTINGS = { typescript: { inlayHints: INLAY }, javascript: { inlayHints: INLAY } };
+
 module.exports = function createLspTypescript(ctx) {
   const typescript = {
     extensions: EXTENSIONS,
@@ -40,13 +50,14 @@ module.exports = function createLspTypescript(ctx) {
       if (!ts) return { unavailable: ctx.error(404, 'no_typescript') };
       if (ts.major >= 7) {
         if (!ts.bin || !fs.existsSync(ts.bin)) return { unavailable: ctx.error(404, 'no_tsc', { version: ts.version }) };
-        return { command: process.execPath, args: [ts.bin, '--lsp', '--stdio'] };
+        return { command: process.execPath, args: [ts.bin, '--lsp', '--stdio'], settings: SETTINGS };
       }
       const tsserver = path.join(ts.dir, 'lib', 'tsserver.js');
       if (!fs.existsSync(tsserver)) return { unavailable: ctx.error(404, 'no_tsserver', { version: ts.version }) };
       return {
         command: process.execPath,
         args: [languageServerCli(), '--stdio'],
+        settings: SETTINGS,
         initializationOptions: {
           tsserver: { path: tsserver },
           preferences: {

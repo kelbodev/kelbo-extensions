@@ -912,7 +912,7 @@ export default {
           Object.assign(s, { state: data.state, error: data.error });
           if (data.state !== 'ready') { tab.lsp.dead = true; diagsOf(tab.path).delete(data.key); }
         }
-        if (editor && tabs[current] === editor.tab) { refreshDiagnostics(); queueStatus(); }
+        if (editor && tabs[current] === editor.tab) { refreshDiagnostics(); queueStatus(); scheduleHints(0); }
       }
     }
 
@@ -935,7 +935,7 @@ export default {
       for (const d of r.diagnostics) if (!known.has(d.server)) known.set(d.server, d.diagnostics);
       // cambiato mentre si apriva: il testo nuovo
       if (stateOf(tab) && !stateOf(tab).doc.eq(doc)) lspSync(tab);
-      if (editor?.tab === tab) { syncConfig(editor.view, tab); refreshDiagnostics(); }
+      if (editor?.tab === tab) { syncConfig(editor.view, tab); refreshDiagnostics(); scheduleHints(0); }
       queueStatus();
     }
     // testo dell'editor mandato ai server (prima di ogni richiesta e poco dopo ogni modifica)
@@ -1134,6 +1134,112 @@ export default {
         sigTimer = setTimeout(() => editor && showSignature(editor.view, tc || retriggerCharacters.includes(ch) ? ch : null, open), tc ? 0 : 150);
       }
     }
+    // nomi dei parametri (e tipi, se il server li dà) accanto al codice: inlay hints della parte
+    // visibile, chiesti poco dopo ogni modifica o scorrimento; si accendono e spengono dal menu
+    const HINTS_STORE = 'kelbo.editor.inlayHints';
+    let hintsOn = (() => { try { return localStorage.getItem(HINTS_STORE) !== '0'; } catch { return true; } })();
+    let setHints = null, hintsField = null, HintWidget = null, hintTimer = null, hintSeq = 0;
+    function hintExtensions() {
+      setHints = CM.StateEffect.define();
+      HintWidget = class extends CM.WidgetType {
+        constructor(h) { super(); this.h = h; }
+        eq(o) { return o.h.label === this.h.label && o.h.left === this.h.left && o.h.right === this.h.right && o.h.kind === this.h.kind; }
+        toDOM() {
+          const el = document.createElement('span');
+          el.className = `ed-hint ed-hint-${this.h.kind || 'other'}${this.h.left ? ' ed-hint-l' : ''}${this.h.right ? ' ed-hint-r' : ''}`;
+          el.textContent = this.h.label;
+          return el;
+        }
+        ignoreEvent() { return true; }
+      };
+      hintsField = CM.StateField.define({
+        create: () => CM.Decoration.none,
+        update(v, tr) {
+          for (const e of tr.effects) if (e.is(setHints)) return e.value;
+          return tr.docChanged ? v.map(tr.changes) : v;
+        },
+        provide: f => CM.EditorView.decorations.from(f),
+      });
+      return hintsField;
+    }
+    function scheduleHints(delay = 400) {
+      clearTimeout(hintTimer);
+      hintTimer = setTimeout(loadHints, delay);
+    }
+    async function loadHints() {
+      if (!editor || !hintsField) return;
+      const { view, tab } = editor;
+      const clear = () => { if (view.state.field(hintsField, false)?.size) view.dispatch({ effects: setHints.of(CM.Decoration.none) }); };
+      const list = hintsOn ? readyServers(tab, 'inlayHint') : [];
+      if (!list.length) { clear(); return; }
+      const seq = ++hintSeq;
+      const doc = view.state.doc;
+      // la parte visibile, con un po' di margine sopra e sotto
+      const from = doc.lineAt(Math.max(0, view.viewport.from)).number, to = doc.lineAt(Math.min(doc.length, view.viewport.to)).number;
+      const range = { start: { line: Math.max(0, from - 1 - 40), character: 0 }, end: { line: Math.min(doc.lines, to + 40), character: 0 } };
+      const results = await Promise.all(list.map(srv => lspRequest(tab, srv, 'textDocument/inlayHint', { range })));
+      if (seq !== hintSeq || editor?.view !== view) return;
+      if (view.state.doc !== doc) { scheduleHints(300); return; } // testo cambiato nel frattempo: di nuovo
+      const decos = [];
+      for (const r of results) for (const h of r || []) {
+        const pos = fromLsp(doc, h.position);
+        if (pos == null) continue;
+        decos.push(CM.Decoration.widget({ widget: new HintWidget(h), side: h.kind === 'parameter' ? -1 : 1 }).range(pos));
+      }
+      view.dispatch({ effects: setHints.of(CM.Decoration.set(decos, true)) });
+    }
+    function toggleHints() {
+      hintsOn = !hintsOn;
+      try { localStorage.setItem(HINTS_STORE, hintsOn ? '1' : '0'); } catch { /* solo per questa pagina */ }
+      scheduleHints(0);
+    }
+
+    // menu contestuale del codice: comandi del language server, appunti, commento, formattazione
+    function codeMenu(e, view) {
+      const tab = editor?.tab;
+      if (!tab || editor.view !== view) return false;
+      e.preventDefault();
+      // clic fuori dalla selezione: il cursore va dove si è cliccato (come negli altri editor)
+      const pos = view.posAtCoords({ x: e.clientX, y: e.clientY });
+      if (pos != null && !view.state.selection.ranges.some(r => pos >= r.from && pos <= r.to && !r.empty)) view.dispatch({ selection: { anchor: pos } });
+      view.focus();
+      // server ancora in avvio per questo file: le voci ci sono e il comando aspetta che sia pronto
+      const starting = tab.languageServer && (tab.lspOpening || !tab.lsp || tab.lsp.dead || tab.lsp.servers.some(x => x.state === 'starting'));
+      const can = cap => readyServers(tab, cap).length > 0 || starting;
+      const whenReady = (cap, fn) => async () => {
+        for (let i = 0; i < 150 && !readyServers(tab, cap).length && editor?.tab === tab; i++) {
+          if (i === 0 && tab.lsp?.dead) lspOpen(tab);
+          await new Promise(ok => setTimeout(ok, 100));
+        }
+        if (editor?.tab === tab && readyServers(tab, cap).length) fn();
+      };
+      const st = view.state;
+      const hasSel = st.selection.ranges.some(r => !r.empty);
+      const selected = () => st.selection.ranges.filter(r => !r.empty).map(r => st.sliceDoc(r.from, r.to)).join(st.lineBreak);
+      const readOnly = !tab.writable;
+      const items = [];
+      if (can('definition') || can('references') || can('rename')) {
+        items.push(
+          { label: t('menu.definition'), icon: 'square-arrow-out-up-right', disabled: !can('definition'), action: whenReady('definition', () => goDefinition()) },
+          ...(can('typeDefinition') ? [{ label: t('menu.typeDefinition'), icon: 'shapes', action: whenReady('typeDefinition', () => goDefinition(null, 'typeDefinition')) }] : []),
+          { label: t('menu.references'), icon: 'list-tree', disabled: !can('references'), action: whenReady('references', () => findReferences()) },
+          { label: t('menu.rename'), icon: 'pencil', disabled: !can('rename') || readOnly, action: whenReady('rename', () => renameSymbol()) },
+          'separator',
+        );
+      }
+      items.push(
+        { label: t('menu.cut'), icon: 'scissors', disabled: !hasSel || readOnly, action: async () => { try { await navigator.clipboard.writeText(selected()); view.dispatch(view.state.replaceSelection(''), { userEvent: 'delete.cut' }); } catch { toast(t('menu.clipboardDenied'), 'error'); } view.focus(); } },
+        { label: t('menu.copy'), icon: 'copy', disabled: !hasSel, action: async () => { try { await navigator.clipboard.writeText(selected()); } catch { toast(t('menu.clipboardDenied'), 'error'); } view.focus(); } },
+        { label: t('menu.paste'), icon: 'clipboard-paste', disabled: readOnly, action: async () => { try { const text = await navigator.clipboard.readText(); if (text && editor?.view === view) view.dispatch(view.state.replaceSelection(text), { userEvent: 'input.paste', scrollIntoView: true }); } catch { toast(t('menu.clipboardDenied'), 'error'); } view.focus(); } },
+        'separator',
+        { label: t('menu.comment'), icon: 'message-square-code', disabled: readOnly, action: () => { CM.toggleComment(view); view.focus(); } },
+        ...(tab.formatter ? [{ label: t('menu.format'), icon: 'wand-sparkles', disabled: readOnly, action: () => formatTab(tab) }] : []),
+        ...(readyServers(tab, 'inlayHint').length ? ['separator', { label: t(hintsOn ? 'menu.hideHints' : 'menu.showHints'), icon: hintsOn ? 'eye-off' : 'eye', action: toggleHints }] : []),
+      );
+      ctx.ui.contextMenu(e.clientX, e.clientY, items);
+      return true;
+    }
+
     const closeSignature = view => { clearTimeout(sigTimer); if (!view.state.field(signatureField, false)) return false; view.dispatch({ effects: setSignature.of(null) }); return true; };
 
     // vai alla definizione, riferimenti, rinomina
@@ -1143,13 +1249,13 @@ export default {
       const start = loc.range?.start || { line: 0, character: 0 };
       openFile(loc.path, { line: start.line + 1, column: start.character + 1 });
     }
-    async function goDefinition(pos) {
+    async function goDefinition(pos, kind = 'definition') {
       if (!editor) return false;
       const tab = editor.tab;
-      const list = readyServers(tab, 'definition');
+      const list = readyServers(tab, kind);
       if (!list.length) return false;
       const position = toLsp(editor.view.state.doc, pos ?? editor.view.state.selection.main.head);
-      const found = (await Promise.all(list.map(s => lspRequest(tab, s, 'textDocument/definition', { position })))).flat().filter(Boolean);
+      const found = (await Promise.all(list.map(s => lspRequest(tab, s, `textDocument/${kind}`, { position })))).flat().filter(Boolean);
       const seen = new Set();
       const unique = found.filter(l => { const k = `${l.path || l.outside}:${l.range?.start.line}:${l.range?.start.character}`; if (seen.has(k)) return false; seen.add(k); return true; });
       if (!unique.length) toast(t('lsp.noDefinition'), 'info');
@@ -1169,6 +1275,12 @@ export default {
     }
     // elenco di posizioni per file in una finestra; un clic apre il file alla riga
     function pickLocation(title, list) {
+      // righe dei file aperti con modifiche non salvate: dal testo dell'editor, non dal disco
+      for (const l of list) {
+        const open = l.path && l.range ? tabs.find(tb => tb.path === l.path && tb.kind === 'text') : null;
+        const st = open ? stateOf(open) : null;
+        if (st && l.range.start.line < st.doc.lines) l.text = st.doc.line(l.range.start.line + 1).text.slice(0, 300);
+      }
       const byFile = new Map();
       list.forEach((l, i) => { const f = l.path || l.outside; if (!byFile.has(f)) byFile.set(f, []); byFile.get(f).push(i); });
       const onClickL = e => {
@@ -1279,11 +1391,13 @@ export default {
         CM.EditorState.languageData.of(() => [{ autocomplete: c => (readyServers(editor?.tab, 'completion').length ? null : CM.completeAnyWord(c)) }, { autocomplete: lspCompletion }]),
         CM.hoverTooltip(lspHover, { hoverTime: 350 }),
         signatureExtensions(),
+        hintExtensions(),
         // Alt+clic aggiunge un cursore, Maiusc+Alt+trascina seleziona un rettangolo, Ctrl/⌘+clic
         // va alla definizione (come VS Code)
         CM.EditorView.clickAddsSelectionRange.of(e => e.altKey && !e.shiftKey),
         CM.rectangularSelection({ eventFilter: e => e.altKey && e.shiftKey }),
         CM.EditorView.domEventHandlers({
+          contextmenu: (e, view) => codeMenu(e, view),
           mousedown(e, view) {
             if (!(isMac ? e.metaKey : e.ctrlKey) || e.altKey || e.shiftKey || e.button !== 0 || !readyServers(editor?.tab, 'definition').length) return false;
             const pos = view.posAtCoords({ x: e.clientX, y: e.clientY });
@@ -1359,7 +1473,7 @@ export default {
       renderStatus();
       ensureHead(tab);
       computeChanges();
-      if (tab.languageServer) lspOpen(tab);
+      if (tab.languageServer) { lspOpen(tab); scheduleHints(150); }
     }
 
     // ogni modifica o spostamento nella vista
@@ -1380,6 +1494,7 @@ export default {
         scheduleChanges();
         if (tab.lsp) scheduleLspSync(tab);
       }
+      if (hintsField && (u.docChanged || u.viewportChanged)) scheduleHints(u.docChanged ? 600 : 250);
       if (signatureField) signatureAfter(u);
       if (u.docChanged || u.selectionSet) { queueStatus(); if (find.open) queueFindCount(); }
       else if (u.transactions.some(tr => tr.effects.length)) { queueStatus(); if (find.open) queueFindCount(); }
@@ -1897,7 +2012,7 @@ export default {
     this.unmount = () => {
       dropPathAction?.();
       clearInterval(gitTimer);
-      clearTimeout(changesTimer); clearTimeout(lspSyncTimer); clearTimeout(sigTimer);
+      clearTimeout(changesTimer); clearTimeout(lspSyncTimer); clearTimeout(sigTimer); clearTimeout(hintTimer);
       lspStopListening();
       editor?.view.destroy();
       document.removeEventListener('keydown', onKey);

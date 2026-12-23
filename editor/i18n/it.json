@@ -231,5 +231,17 @@
   "lsp.renamed": {
     "one": "{count} modifica in {files} file, da salvare",
     "other": "{count} modifiche in {files} file, da salvare"
-  }
+  },
+  "menu.definition": "Vai alla definizione",
+  "menu.typeDefinition": "Vai alla definizione del tipo",
+  "menu.references": "Trova i riferimenti",
+  "menu.rename": "Rinomina il simbolo",
+  "menu.cut": "Taglia",
+  "menu.copy": "Copia",
+  "menu.paste": "Incolla",
+  "menu.comment": "Commenta / togli il commento",
+  "menu.format": "Formatta il file",
+  "menu.showHints": "Mostra i nomi dei parametri",
+  "menu.hideHints": "Nascondi i nomi dei parametri",
+  "menu.clipboardDenied": "Il browser non permette di usare gli appunti da qui: usa Ctrl/⌘+C, X o V"
 }
