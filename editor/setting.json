@@ -4,7 +4,7 @@
     "en": "Editor"
   },
   "code": "editor",
-  "version": "2.10.1",
+  "version": "2.11.0",
   "kelbo": "^2.31",
   "devdock": "^2.31",
   "description": {
