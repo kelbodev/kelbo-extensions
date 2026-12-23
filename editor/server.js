@@ -400,16 +400,29 @@ module.exports = function createEditor(ctx) {
   // controllare il file (configurazione mancante o sbagliata), senza problemi
   async function lint(req, res) {
     const p = project(req.params.id);
-    const { path: rel, content } = req.body || {};
+    const { path: rel, content, fixAll } = req.body || {};
     if (typeof content !== 'string') throw ctx.error(400, 'bad_content');
     if (Buffer.byteLength(content) > MAX_FILE) throw ctx.error(413, 'too_large', { limit: MAX_FILE });
     const r = resolve(p, rel);
     const eslint = findEslint(path.dirname(r.real), r.real);
     if (!eslint) throw ctx.error(404, 'no_eslint');
-    const out = await runTool(eslint.bin, ['--stdin', '--stdin-filename', r.real, '--format', 'json'], eslint.dir, content);
+    // fixAll: il testo con tutte le correzioni automatiche (--fix-dry-run, il file non viene toccato)
+    const out = await runTool(eslint.bin, ['--stdin', '--stdin-filename', r.real, '--format', 'json', ...(fixAll ? ['--fix-dry-run'] : [])], eslint.dir, content);
     let report = null;
     if (out.code === 0 || out.code === 1) { try { report = JSON.parse(out.stdout); } catch { /* sotto */ } }
     if (!Array.isArray(report)) return res.json({ diagnostics: [], eslint: eslint.version, error: firstLines(out.stderr || out.stdout) || `exit ${out.code}` });
+    if (fixAll) return res.json({ output: typeof report[0]?.output === 'string' ? report[0].output : null, eslint: eslint.version });
+    // correzioni di ESLint (fix e suggestions): da offset del testo a { line, character } da 0,
+    // senza i \r (le colonne dell'editor)
+    const starts = [0];
+    for (let i = content.indexOf('\n'); i >= 0; i = content.indexOf('\n', i + 1)) starts.push(i + 1);
+    const posOf = off => {
+      let lo = 0, hi = starts.length - 1;
+      while (lo < hi) { const mid = (lo + hi + 1) >> 1; if (starts[mid] <= off) lo = mid; else hi = mid - 1; }
+      const lineEnd = lo + 1 < starts.length ? starts[lo + 1] - 1 : content.length;
+      return { line: lo, character: Math.min(off, lineEnd > starts[lo] && content[lineEnd - 1] === '\r' ? lineEnd - 1 : lineEnd) - starts[lo] };
+    };
+    const fixOf = f => (f && Array.isArray(f.range) && typeof f.text === 'string' ? { range: { start: posOf(f.range[0]), end: posOf(f.range[1]) }, newText: f.text.replace(/\r\n/g, '\n') } : null);
     const diagnostics = [];
     for (const m of report[0]?.messages || []) {
       // "File ignored because…": il file è fuori dalla configurazione, nessun problema
@@ -419,6 +432,8 @@ module.exports = function createEditor(ctx) {
         ...(m.endLine ? { endLine: Number(m.endLine), endColumn: Number(m.endColumn) || 1 } : {}),
         severity: m.severity === 2 || m.fatal ? 'error' : 'warning',
         message: String(m.message || '').slice(0, 2000), rule: m.ruleId || null,
+        ...(fixOf(m.fix) ? { fix: fixOf(m.fix) } : {}),
+        ...(Array.isArray(m.suggestions) && m.suggestions.length ? { suggestions: m.suggestions.slice(0, 10).map(x => ({ desc: String(x.desc || '').slice(0, 300), fix: fixOf(x.fix) })).filter(x => x.fix) } : {}),
       });
     }
     res.json({ diagnostics, eslint: eslint.version });

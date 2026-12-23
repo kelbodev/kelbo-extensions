@@ -322,7 +322,9 @@ test('ESLint del progetto: problemi sul testo dell\'editor', async () => {
     if (s.includes('boom')) { process.stderr.write('Oops! Something went wrong: no config'); process.exit(2); }
     if (!process.argv.includes('--stdin') || !process.argv.includes('json')) process.exit(3);
     const messages = [];
-    s.split('\\n').forEach((l, i) => { const c = l.indexOf('var '); if (c >= 0) messages.push({ ruleId: 'no-var', severity: 2, message: 'Unexpected var', line: i + 1, column: c + 1, endLine: i + 1, endColumn: c + 4 }); });
+    let off = 0;
+    s.split('\\n').forEach((l, i) => { const c = l.indexOf('var '); if (c >= 0) messages.push({ ruleId: 'no-var', severity: 2, message: 'Unexpected var', line: i + 1, column: c + 1, endLine: i + 1, endColumn: c + 4, fix: { range: [off + c, off + c + 3], text: 'let' }, suggestions: [{ desc: 'Use const', fix: { range: [off + c, off + c + 3], text: 'const' } }] }); off += l.length + 1; });
+    if (process.argv.includes('--fix-dry-run')) { process.stdout.write(JSON.stringify([{ filePath: file, messages: [], ...(s.includes('var ') ? { output: s.replace(/var /g, 'let ') } : {}) }])); process.exit(0); }
     if (s.includes('TODO')) messages.push({ ruleId: null, severity: 1, message: 'warn ' + process.cwd(), line: 1, column: 1 });
     process.stdout.write(JSON.stringify([{ filePath: file, messages }]));
     process.exit(messages.some(m => m.severity === 2) ? 1 : 0);
@@ -333,7 +335,16 @@ test('ESLint del progetto: problemi sul testo dell\'editor', async () => {
     assert.equal((await read('README.md')).json.linter, false); // non è un file da ESLint
     r = await api('POST', '/projects/app/lint', { path: 'src/app.ts', content: 'let a;\n  var b = 1;\n' });
     assert.equal(r.status, 200, r.text);
-    assert.deepEqual(r.json, { eslint: '9.1.0', diagnostics: [{ line: 2, column: 3, endLine: 2, endColumn: 6, severity: 'error', message: 'Unexpected var', rule: 'no-var' }] });
+    const fixAt = (line, character, text) => ({ range: { start: { line, character }, end: { line, character: character + 3 } }, newText: text });
+    assert.deepEqual(r.json, { eslint: '9.1.0', diagnostics: [{ line: 2, column: 3, endLine: 2, endColumn: 6, severity: 'error', message: 'Unexpected var', rule: 'no-var', fix: fixAt(1, 2, 'let'), suggestions: [{ desc: 'Use const', fix: fixAt(1, 2, 'const') }] }] });
+    // correzioni con i \r\n del file: righe e colonne dell'editor, senza i \r
+    r = await api('POST', '/projects/app/lint', { path: 'src/app.ts', content: 'let a;\r\nlet b;\r\n    var c = 1;\r\n' });
+    assert.deepEqual(r.json.diagnostics[0].fix, fixAt(2, 4, 'let'));
+    // tutte le correzioni insieme (--fix-dry-run): il testo corretto, il file non cambia
+    r = await api('POST', '/projects/app/lint', { path: 'src/app.ts', content: 'var a;\nvar b;\n', fixAll: true });
+    assert.deepEqual(r.json, { output: 'let a;\nlet b;\n', eslint: '9.1.0' });
+    r = await api('POST', '/projects/app/lint', { path: 'src/app.ts', content: 'let a;\n', fixAll: true });
+    assert.equal(r.json.output, null);
     r = await api('POST', '/projects/app/lint', { path: 'src/app.ts', content: '// TODO\n' });
     assert.equal(r.json.diagnostics[0].severity, 'warning');
     assert.equal(r.json.diagnostics[0].message, `warn ${fs.realpathSync(dir)}`); // dalla cartella con node_modules

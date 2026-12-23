@@ -29,7 +29,8 @@ const LANGUAGE_IDS = {
 
 // richieste che il frontend può fare, con i parametri ammessi
 const POSITION_METHODS = new Set(['textDocument/completion', 'textDocument/hover', 'textDocument/signatureHelp', 'textDocument/definition', 'textDocument/typeDefinition', 'textDocument/references', 'textDocument/prepareRename', 'textDocument/rename']);
-const METHODS = new Set([...POSITION_METHODS, 'completionItem/resolve', 'textDocument/inlayHint', 'textDocument/documentSymbol']);
+const METHODS = new Set([...POSITION_METHODS, 'completionItem/resolve', 'textDocument/inlayHint', 'textDocument/documentSymbol', 'textDocument/codeAction', 'codeAction/resolve', 'workspace/executeCommand']);
+const CODE_ACTION_KINDS = ['', 'quickfix', 'refactor', 'refactor.extract', 'refactor.inline', 'refactor.rewrite', 'refactor.move', 'source', 'source.organizeImports', 'source.fixAll'];
 const MAX_SYMBOLS = 5000;
 const MAX_HINTS = 2000;
 
@@ -87,7 +88,7 @@ function createLsp(ctx, { project, resolve, maxFile }) {
     const s = {
       key, projectId, root, title: titleOf(prov.title), provider: { extension: prov.extension, id: prov.id },
       state: 'starting', error: null, caps: null, proc: null, nextId: 1, pending: new Map(),
-      docs: new Map(), diagnostics: new Map(), settings: {}, log: [], lastUse: Date.now(), stopping: false,
+      docs: new Map(), diagnostics: new Map(), rawDiagnostics: new Map(), edits: null, settings: {}, log: [], lastUse: Date.now(), stopping: false,
     };
     servers.set(key, s);
     s.ready = (async () => {
@@ -255,6 +256,9 @@ function createLsp(ctx, { project, resolve, maxFile }) {
       code: d.code ?? null, source: d.source || null,
     }));
     if (list.length) s.diagnostics.set(rel, list); else s.diagnostics.delete(rel);
+    // così come le ha mandate il server (con data, codeDescription…): il contesto delle azioni sul codice
+    const raw = (Array.isArray(diagnostics) ? diagnostics : []).slice(0, MAX_DIAG);
+    if (raw.length) s.rawDiagnostics.set(rel, raw); else s.rawDiagnostics.delete(rel);
     publish(s.projectId, 'diagnostics', { server: s.key, path: rel, diagnostics: list });
   }
   // server che dà i problemi a richiesta (textDocument/diagnostic, es. TypeScript 7): chiesti per
@@ -283,9 +287,20 @@ function createLsp(ctx, { project, resolve, maxFile }) {
     if (method === 'workspace/configuration') {
       return { result: (params?.items || []).map(it => (it.section ? String(it.section).split('.').reduce((o, k) => (o && typeof o === 'object' ? o[k] : undefined), s.settings) ?? null : s.settings)) };
     }
+    // modifiche chieste dal server mentre esegue un comando (es. organizza gli import): raccolte e
+    // rimandate all'editor con la risposta del comando, che le applica nelle schede da salvare
+    if (method === 'workspace/applyEdit') {
+      if (!s.edits) return { result: { applied: false, failureReason: 'no command running' } };
+      const e = workspaceEdit(s.root, params?.edit);
+      if (e.unsupported) { s.editsRefused = true; return { result: { applied: false, failureReason: 'file operations are not supported' } }; }
+      s.edits.push(e);
+      return { result: { applied: true } };
+    }
     if (method === 'workspace/workspaceFolders') return { result: [{ uri: toUri(s.root), name: path.basename(s.root) }] };
     if (method === 'window/showMessageRequest') { notifyUser(s, params); return { result: null }; }
-    if (['client/registerCapability', 'client/unregisterCapability', 'window/workDoneProgress/create', 'workspace/semanticTokens/refresh', 'workspace/inlayHint/refresh', 'workspace/codeLens/refresh'].includes(method)) return { result: null };
+    if (['client/registerCapability', 'client/unregisterCapability', 'window/workDoneProgress/create', 'workspace/semanticTokens/refresh', 'workspace/inlayHint/refresh', 'workspace/codeLens/refresh',
+      // typescript-language-server dopo un'estrazione: rinominare subito il nuovo nome (lo si fa con F2)
+      '_typescript.rename'].includes(method)) return { result: null };
     return { error: { code: -32601, message: `${method} not supported` } };
   }
 
@@ -438,6 +453,24 @@ function createLsp(ctx, { project, resolve, maxFile }) {
       out = params;
     } else if (method === 'textDocument/documentSymbol') {
       out = { textDocument: { uri } };
+    } else if (method === 'textDocument/codeAction') {
+      const okPos = q => q && Number.isInteger(q.line) && Number.isInteger(q.character) && q.line >= 0 && q.character >= 0;
+      const rg = params.range;
+      if (!rg || !okPos(rg.start) || !okPos(rg.end)) throw ctx.error(400, 'lsp_params');
+      const range = { start: { line: rg.start.line, character: rg.start.character }, end: { line: rg.end.line, character: rg.end.character } };
+      // i problemi del server che toccano le righe dell'intervallo, così come li ha mandati
+      const diagnostics = (s.rawDiagnostics.get(r.rel) || []).filter(d => d?.range && d.range.start.line <= range.end.line && d.range.end.line >= range.start.line).slice(0, 50);
+      const only = Array.isArray(params.only) ? params.only.filter(k => CODE_ACTION_KINDS.includes(k)) : null;
+      out = { textDocument: { uri }, range, context: { diagnostics, triggerKind: params.triggerKind === 2 ? 2 : 1, ...(only?.length ? { only } : {}) } };
+    } else if (method === 'codeAction/resolve') {
+      if (!params || typeof params !== 'object' || typeof params.title !== 'string' || JSON.stringify(params).length > 200000) throw ctx.error(400, 'lsp_params');
+      out = params;
+    } else if (method === 'workspace/executeCommand') {
+      // solo i comandi che il server dichiara (o che ha appena proposto in un'azione)
+      const allowed = new Set([...(s.caps?.executeCommandProvider?.commands || []), ...(s.offered || [])]);
+      if (typeof params.command !== 'string' || !allowed.has(params.command)) throw ctx.error(400, 'lsp_command', { command: String(params.command).slice(0, 80) });
+      if (params.arguments !== undefined && (!Array.isArray(params.arguments) || JSON.stringify(params.arguments).length > 200000)) throw ctx.error(400, 'lsp_params');
+      out = { command: params.command, ...(params.arguments ? { arguments: params.arguments } : {}) };
     } else if (method === 'textDocument/inlayHint') {
       const okPos = q => q && Number.isInteger(q.line) && Number.isInteger(q.character) && q.line >= 0 && q.character >= 0;
       const rg = params.range;
@@ -456,12 +489,22 @@ function createLsp(ctx, { project, resolve, maxFile }) {
       }
     }
     let result;
+    if (method === 'workspace/executeCommand') {
+      if (s.edits) throw ctx.error(429, 'lsp_busy');
+      s.edits = []; s.editsRefused = false;
+      try { result = await request(s, method, out); }
+      catch (e) { throw ctx.error(e.timeout ? 504 : 502, 'lsp_failed', { error: e.message }); }
+      finally { result = { result: result ?? null, edits: s.edits || [], ...(s.editsRefused ? { unsupported: true } : {}) }; s.edits = null; }
+      return res.json({ result });
+    }
     try { result = await request(s, method, out); }
     catch (e) { throw ctx.error(e.timeout ? 504 : 502, 'lsp_failed', { error: e.message }); }
     if (['textDocument/definition', 'textDocument/typeDefinition', 'textDocument/references'].includes(method)) result = locations(s.root, result, method === 'textDocument/references');
     else if (method === 'textDocument/rename') result = workspaceEdit(s.root, result);
     else if (method === 'textDocument/inlayHint') result = inlayHints(result);
     else if (method === 'textDocument/documentSymbol') result = symbols(result, uri);
+    else if (method === 'textDocument/codeAction') result = codeActions(s, result);
+    else if (method === 'codeAction/resolve') result = codeActions(s, [result])[0] || null;
     res.json({ result });
   }
 
@@ -535,6 +578,26 @@ function createLsp(ctx, { project, resolve, maxFile }) {
     return { changes: [...byUri].map(([uri, edits]) => ({ ...fromUri(root, uri), edits: edits.map(e => ({ range: e.range, newText: String(e.newText ?? '') })) })) };
   }
 
+  // Command | CodeAction → { title, kind, preferred, disabled, edit?, command?, raw? }: edit in percorsi
+  // del progetto; raw è l'azione da completare con codeAction/resolve (senza edit)
+  function codeActions(s, list) {
+    const out = [];
+    for (const a of (Array.isArray(list) ? list : []).slice(0, 100)) {
+      if (!a || typeof a.title !== 'string') continue;
+      const isCommand = typeof a.command === 'string';
+      const command = isCommand ? { command: a.command, arguments: a.arguments } : a.command && typeof a.command.command === 'string' ? { command: a.command.command, arguments: a.command.arguments } : null;
+      if (command) { s.offered = s.offered || new Set(); s.offered.add(command.command); if (s.offered.size > 200) s.offered = new Set([command.command]); }
+      const edit = !isCommand && a.edit ? workspaceEdit(s.root, a.edit) : null;
+      const { edit: _e, ...raw } = isCommand ? {} : a;
+      out.push({
+        title: a.title.slice(0, 300), kind: isCommand ? '' : String(a.kind || ''), preferred: !!a.isPreferred,
+        disabled: a.disabled?.reason ? String(a.disabled.reason).slice(0, 300) : null,
+        edit, command, raw: !isCommand && !a.edit ? raw : null,
+      });
+    }
+    return out;
+  }
+
   // POST { server }: riavvio (anche dopo troppi errori di fila)
   async function restart(req, res) {
     projectRoot(req.params.id);
@@ -588,7 +651,7 @@ function titleOf(title) {
 // quello che l'editor sa fare, per initialize
 const CLIENT_CAPABILITIES = {
   general: { positionEncodings: ['utf-16'] },
-  workspace: { configuration: true, workspaceFolders: true, workspaceEdit: { documentChanges: true } },
+  workspace: { configuration: true, workspaceFolders: true, applyEdit: true, workspaceEdit: { documentChanges: true }, executeCommand: { dynamicRegistration: false } },
   textDocument: {
     synchronization: { dynamicRegistration: false, didSave: false, willSave: false },
     completion: {
@@ -606,6 +669,11 @@ const CLIENT_CAPABILITIES = {
     diagnostic: { dynamicRegistration: false, relatedDocumentSupport: false },
     inlayHint: { dynamicRegistration: false },
     documentSymbol: { dynamicRegistration: false, hierarchicalDocumentSymbolSupport: true },
+    codeAction: {
+      codeActionLiteralSupport: { codeActionKind: { valueSet: CODE_ACTION_KINDS } },
+      isPreferredSupport: true, disabledSupport: true, dataSupport: true,
+      resolveSupport: { properties: ['edit'] },
+    },
   },
   window: { workDoneProgress: true },
 };
@@ -624,6 +692,8 @@ function capabilitiesOf(c) {
     prepareRename: !!(c.renameProvider && typeof c.renameProvider === 'object' && c.renameProvider.prepareProvider),
     inlayHint: !!c.inlayHintProvider,
     documentSymbol: !!c.documentSymbolProvider,
+    codeAction: !!c.codeActionProvider,
+    codeActionResolve: !!(c.codeActionProvider && typeof c.codeActionProvider === 'object' && c.codeActionProvider.resolveProvider),
   };
 }
 

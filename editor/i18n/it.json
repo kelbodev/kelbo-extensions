@@ -337,5 +337,14 @@
   "component.inlineTemplate": "Vai al template inline (riga {line})",
   "component.inlineStyles": "Vai agli stili inline (riga {line})",
   "component.spec": "Test",
-  "keys.componentPart": "File successivo del componente (TS, template, stile, test)"
+  "keys.componentPart": "File successivo del componente (TS, template, stile, test)",
+  "errors.lsp_command": "Comando del language server non ammesso: {command}",
+  "errors.lsp_busy": "Il language server sta già eseguendo un comando: riprova tra un attimo",
+  "fix.quick": "Correzioni rapide…",
+  "fix.eslint": "Correggi ({rule})",
+  "fix.eslintAll": "Correggi tutti i problemi ESLint del file",
+  "fix.none": "Nessuna correzione o azione disponibile qui",
+  "fix.unsupported": "Questa azione crea, rinomina o elimina file: non è ancora supportata",
+  "menu.quickFix": "Correzioni rapide e azioni…",
+  "keys.quickFix": "Correzioni rapide e azioni sul codice"
 }

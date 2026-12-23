@@ -337,5 +337,14 @@
   "component.inlineTemplate": "Go to the inline template (line {line})",
   "component.inlineStyles": "Go to the inline styles (line {line})",
   "component.spec": "Test",
-  "keys.componentPart": "Next file of the component (TS, template, style, test)"
+  "keys.componentPart": "Next file of the component (TS, template, style, test)",
+  "errors.lsp_command": "Language server command not allowed: {command}",
+  "errors.lsp_busy": "The language server is already running a command: try again in a moment",
+  "fix.quick": "Quick fixes…",
+  "fix.eslint": "Fix ({rule})",
+  "fix.eslintAll": "Fix all ESLint problems in the file",
+  "fix.none": "No fix or action available here",
+  "fix.unsupported": "This action creates, renames or deletes files: not supported yet",
+  "menu.quickFix": "Quick fixes and actions…",
+  "keys.quickFix": "Quick fixes and code actions"
 }

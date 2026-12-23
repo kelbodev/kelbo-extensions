@@ -1005,7 +1005,8 @@ export default {
             tab.lintVersion = r.eslint || null;
             eslint = r.diagnostics.map(d => {
               const [from, to] = diagnosticRange(state.doc, d);
-              return { from, to, severity: d.severity, message: d.message, source: d.rule ? `ESLint · ${d.rule}` : 'ESLint' };
+              const fixes = [...(d.fix ? [{ title: t('fix.eslint', { rule: d.rule || 'ESLint' }), changes: [d.fix] }] : []), ...(d.suggestions || []).map(x => ({ title: x.desc, changes: [x.fix] }))];
+              return { from, to, severity: d.severity, message: d.message, source: d.rule ? `ESLint · ${d.rule}` : 'ESLint', fixes, actions: fixActions(tab, fixes, state.doc) };
             });
             tab.eslintCache = { doc: state.doc, list: eslint };
           }
@@ -1140,7 +1141,8 @@ export default {
         const title = pick(tab.lsp.servers.find(s => s.key === key)?.title) || 'LSP';
         for (const d of list) {
           const from = fromLsp(state.doc, d.range?.start), to = Math.max(from, fromLsp(state.doc, d.range?.end));
-          out.push({ from, to: to === from ? Math.min(from + 1, state.doc.lineAt(from).to) : to, severity: SEVERITY[d.severity] || 'error', message: d.message, source: d.code != null ? `${title} · ${d.code}` : title });
+          const actions = readyServers(tab, 'codeAction').some(s => s.key === key) && tab.writable ? [{ name: t('fix.quick'), apply: view => { view.dispatch({ selection: { anchor: from } }); quickFix(view); } }] : [];
+          out.push({ from, to: to === from ? Math.min(from + 1, state.doc.lineAt(from).to) : to, severity: SEVERITY[d.severity] || 'error', message: d.message, source: d.code != null ? `${title} · ${d.code}` : title, actions });
         }
       }
       return out;
@@ -2328,6 +2330,7 @@ export default {
           'separator',
         );
       }
+      if (can('codeAction') || tab.linter) items.push({ label: t('menu.quickFix'), icon: 'lightbulb', disabled: readOnly, action: () => quickFix(view) }, 'separator');
       items.push(
         { label: t('menu.cut'), icon: 'scissors', disabled: !hasSel || readOnly, action: async () => { try { await navigator.clipboard.writeText(selected()); view.dispatch(view.state.replaceSelection(''), { userEvent: 'delete.cut' }); } catch { toast(t('menu.clipboardDenied'), 'error'); } view.focus(); } },
         { label: t('menu.copy'), icon: 'copy', disabled: !hasSel, action: async () => { try { await navigator.clipboard.writeText(selected()); } catch { toast(t('menu.clipboardDenied'), 'error'); } view.focus(); } },
@@ -2435,8 +2438,16 @@ export default {
       if (!res || res.unsupported || !res.changes?.length) { toast(t(res?.unsupported ? 'lsp.renameUnsupported' : 'lsp.cannotRename'), 'info'); return true; }
       const out = res.changes.find(c => c.outside);
       if (out) { toast(t('lsp.renameOutside', { file: out.outside }), 'error'); return true; }
+      const edits = await applyEdit(res, 'input.rename');
+      toast(t('lsp.renamed', { count: edits, files: fmt.number(res.changes.length) }), 'success');
+      return true;
+    }
+    // modifiche di un language server ({ changes: [{ path, edits }] }) nelle schede, aperte se serve:
+    // restano da salvare; quante modifiche
+    async function applyEdit(res, userEvent = 'input') {
       let edits = 0;
-      for (const c of res.changes) {
+      for (const c of res?.changes || []) {
+        if (!c.path) continue;
         let tb = tabs.find(x => x.path === c.path);
         if (!tb) {
           tb = { path: c.path, kind: 'loading', lang: languageOf(c.path), scroll: [0, 0], sel: [0, 0] };
@@ -2447,12 +2458,80 @@ export default {
         if (!st || !tb.writable) continue;
         const changes = c.edits.map(e => ({ from: fromLsp(st.doc, e.range.start), to: fromLsp(st.doc, e.range.end), insert: e.newText }));
         edits += changes.length;
-        if (editor?.tab === tb) editor.view.dispatch({ changes, userEvent: 'input.rename' });
-        else { tb.state = st.update({ changes, userEvent: 'input.rename' }).state; tb.wasDirty = !tb.state.doc.eq(tb.savedDoc); if (tb.lsp) lspSync(tb); else if (tb.languageServer) lspOpen(tb); }
+        if (editor?.tab === tb) editor.view.dispatch({ changes, userEvent });
+        else { tb.state = st.update({ changes, userEvent }).state; tb.wasDirty = !tb.state.doc.eq(tb.savedDoc); if (tb.lsp) lspSync(tb); else if (tb.languageServer) lspOpen(tb); }
       }
       renderTabs(); renderTree();
-      toast(t('lsp.renamed', { count: edits, files: fmt.number(res.changes.length) }), 'success');
+      return edits;
+    }
+
+    // ---- correzioni rapide e azioni sul codice (Ctrl+.) ----
+    // correzioni di ESLint di un problema: azioni nel suo tooltip (solo sul testo controllato)
+    function fixActions(tab, fixes, doc) {
+      if (!tab.writable) return [];
+      return fixes.slice(0, 4).map(f => ({ name: f.title, apply: view => { if (view.state.doc === doc) applyLocal(view, f.changes); } }));
+    }
+    function applyLocal(view, list) {
+      const doc = view.state.doc;
+      view.dispatch({ changes: list.map(e => ({ from: fromLsp(doc, e.range.start), to: fromLsp(doc, e.range.end), insert: e.newText })), userEvent: 'input.fix' });
+      view.focus();
+    }
+    const KIND_ORDER = k => (k.startsWith('quickfix') ? 0 : k.startsWith('refactor') ? 1 : k.startsWith('source') ? 2 : 3);
+    const KIND_ICON = k => (k.startsWith('quickfix') ? 'lightbulb' : k.startsWith('refactor') ? 'wrench' : k.startsWith('source') ? 'list-checks' : 'zap');
+    async function quickFix(view = editor?.view) {
+      const tab = editor?.tab;
+      if (!tab || editor.view !== view) return false;
+      if (!tab.writable) { toast(t('editor.readOnlyTitle'), 'info'); return true; }
+      const st = view.state, sel = st.selection.main;
+      const range = { start: toLsp(st.doc, sel.from), end: toLsp(st.doc, sel.to) };
+      // ESLint: correzioni dei problemi sotto il cursore, e tutte insieme
+      const lineFrom = st.doc.lineAt(sel.from).from, lineTo = st.doc.lineAt(sel.to).to;
+      const eslint = (tab.eslintCache?.doc === st.doc ? tab.eslintCache.list : []).filter(d => d.fixes?.length && d.from <= lineTo && d.to >= lineFrom);
+      const items = [];
+      for (const d of eslint) for (const f of d.fixes) items.push({ title: f.title, kind: 'quickfix', preferred: f === d.fixes[0] && !!f.title, run: () => applyLocal(view, f.changes) });
+      // language server: in parallelo, ognuno con le sue azioni
+      const servers = readyServers(tab, 'codeAction');
+      const results = await Promise.all(servers.map(s => lspRequest(tab, s, 'textDocument/codeAction', { range, triggerKind: 1 }).then(r => [s, r || []], () => [s, []])));
+      if (editor?.view !== view) return true;
+      for (const [s, list] of results) {
+        for (const a of list) {
+          if (a.disabled) continue;
+          items.push({ title: a.title, kind: a.kind || '', preferred: a.preferred, server: pick(s.title), run: () => runCodeAction(tab, s, a) });
+        }
+      }
+      if (tab.linter && (tab.eslintCache?.list || []).some(d => d.fixes?.length)) items.push({ title: t('fix.eslintAll'), kind: 'source.fixAll', run: () => eslintFixAll(tab) });
+      if (!items.length) { toast(t('fix.none'), 'info'); return true; }
+      items.sort((a, b) => (b.preferred - a.preferred) || KIND_ORDER(a.kind) - KIND_ORDER(b.kind));
+      const c = view.coordsAtPos(sel.head) || { left: 200, bottom: 200 };
+      const menu = [];
+      let last = null;
+      for (const it of items) {
+        const group = KIND_ORDER(it.kind);
+        if (last !== null && group !== last) menu.push('separator');
+        last = group;
+        menu.push({ icon: it.preferred ? 'star' : KIND_ICON(it.kind), label: it.server && servers.length > 1 ? `${it.title} · ${it.server}` : it.title, action: () => Promise.resolve(it.run()).catch(e => toast(e.message, 'error')) });
+      }
+      ctx.ui.contextMenu(c.left, c.bottom + 4, menu.slice(0, 40));
       return true;
+    }
+    async function runCodeAction(tab, s, a) {
+      let action = a;
+      if (!a.edit && a.raw && s.capabilities.codeActionResolve) action = (await lspRequest(tab, s, 'codeAction/resolve', a.raw)) || a;
+      if (action.edit?.unsupported) { toast(t('fix.unsupported'), 'info'); return; }
+      if (action.edit?.changes?.length) await applyEdit(action.edit, 'input.fix');
+      if (action.command) {
+        const r = await lspRequest(tab, s, 'workspace/executeCommand', action.command);
+        for (const e of r?.edits || []) await applyEdit(e, 'input.fix');
+        if (r?.unsupported) toast(t('fix.unsupported'), 'info');
+      }
+      if (editor?.tab === tab) editor.view.focus();
+    }
+    async function eslintFixAll(tab) {
+      const st = stateOf(tab);
+      const r = await api.lint({ path: tab.path, content: diskText(tab, st.doc.toString()), fixAll: true });
+      if (r?.output == null) { toast(t('fix.none'), 'info'); return; }
+      const text = r.output.replace(/\r\n/g, '\n');
+      if (editor?.tab === tab && editor.view.state.doc === st.doc) editor.view.dispatch({ changes: { from: 0, to: st.doc.length, insert: text }, userEvent: 'input.fix' });
     }
     async function restartServers(tab) {
       const list = tab.lsp?.servers || [];
@@ -2495,6 +2574,7 @@ export default {
         { key: 'F2', run: () => { renameSymbol(); return !!readyServers(editor?.tab, 'rename').length; } },
         { key: 'Mod-Shift-Space', run: view => { showSignature(view); return !!readyServers(editor?.tab, 'signatureHelp').length; } },
         { key: 'F8', run: CM.nextDiagnostic },
+        { key: 'Mod-.', run: view => { if (!readyServers(editor?.tab, 'codeAction').length && !editor?.tab.linter) return false; quickFix(view); return true; }, preventDefault: true },
         // file del componente (Angular): il successivo tra .ts, template, stile e test
         { key: 'Alt-o', run: () => nextPart(), preventDefault: true },
         // file .http: invia la richiesta sotto il cursore (come REST Client)
@@ -3065,7 +3145,7 @@ export default {
         [isMac ? '⇧⌥+drag' : 'Shift+Alt+drag', t('keys.rectSelect')], ['Ctrl+Space', t('keys.complete')],
         [`F12 / ${m}+click`, t('keys.definition')], ['Shift+F12', t('keys.references')], ['F2', t('keys.rename')], [`${m}+Shift+Space`, t('keys.signature')],
         [isMac ? '⌥⌘[ / ⌥⌘]' : 'Ctrl+Shift+[ / ]', t('keys.fold')], [`${m}+Shift+\\`, t('keys.bracket')],
-        [`${m}+Shift+M / F8`, t('keys.problems')], [isMac ? '⌥O' : 'Alt+O', t('keys.componentPart')], [`${m}+Z / ${m}+Shift+Z`, t('keys.undo')],
+        [`${m}+Shift+M / F8`, t('keys.problems')], [`${m}+.`, t('keys.quickFix')], [isMac ? '⌥O' : 'Alt+O', t('keys.componentPart')], [`${m}+Z / ${m}+Shift+Z`, t('keys.undo')],
       ];
       ctx.ui.openModal(t('keys.title'), `<table class="ed-keys">${rows.map(([k, v]) => `<tr><td><kbd>${esc(k)}</kbd></td><td>${esc(v)}</td></tr>`).join('')}</table>`,
         `<button class="btn btn-ghost" onclick="UI.closeModal()">${esc(ctx.ui.t('core.action.close'))}</button>`);

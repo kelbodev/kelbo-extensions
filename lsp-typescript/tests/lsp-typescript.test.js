@@ -117,3 +117,37 @@ test('progetto senza TypeScript: non disponibile, con il motivo', async () => {
   assert.equal((await srv.request('GET', `/api/ext/editor/projects/plain/file?path=${encodeURIComponent('src/main.ts')}`)).json.languageServer, true);
   assert.equal((await srv.request('GET', `/api/ext/editor/projects/plain/file?path=tsconfig.json`)).json.languageServer, false);
 });
+
+test('azioni sul codice: import mancante (modifica) ed estrazione in funzione (comando con applyEdit)', { timeout: 120000 }, async () => {
+  const text = "const values = [1, 2, 3];\nconst sum = total(values.map(v => v * 2).filter(v => v > 2));\nconsole.log(sum);\n";
+  fs.writeFileSync(path.join(dirs.ts5, 'src', 'actions.ts'), text);
+  const r = await post('ts5', 'open', { path: 'src/actions.ts', content: text });
+  assert.equal(r.status, 200, r.text);
+  const key = r.json.servers[0].key;
+  assert.equal(r.json.servers[0].capabilities.codeAction, true);
+  const ask = async range => {
+    for (let i = 0; i < 20; i++) {
+      const x = await post('ts5', 'request', { server: key, path: 'src/actions.ts', method: 'textDocument/codeAction', params: { range } });
+      assert.equal(x.status, 200, x.text);
+      if (x.json.result?.some(a => !a.disabled)) return x.json.result.filter(a => !a.disabled);
+      await new Promise(ok => setTimeout(ok, 500));
+    }
+    return [];
+  };
+  const fixes = await ask({ start: { line: 1, character: 12 }, end: { line: 1, character: 17 } });
+  const imp = fixes.find(a => a.kind === 'quickfix' && /import/i.test(a.title));
+  assert.ok(imp, fixes.map(a => a.title).join(', '));
+  assert.deepEqual(imp.edit.changes.map(c => c.path), ['src/actions.ts']);
+  assert.match(imp.edit.changes[0].edits[0].newText, /import \{ total \} from "\.\/shapes(\.js)?"/);
+  // estrazione: il server la esegue con un comando e manda le modifiche con workspace/applyEdit
+  const refs = await ask({ start: { line: 1, character: 18 }, end: { line: 1, character: 59 } });
+  const ex = refs.find(a => /Extract to function in module scope/.test(a.title));
+  assert.ok(ex?.command, refs.map(a => a.title).join(', '));
+  const run = await post('ts5', 'request', { server: key, path: 'src/actions.ts', method: 'workspace/executeCommand', params: ex.command });
+  assert.equal(run.status, 200, run.text);
+  const edits = run.json.result.edits.flatMap(e => e.changes).flatMap(c => c.edits.map(x => x.newText)).join('\n');
+  assert.match(edits, /newFunction\(\)/);
+  assert.match(edits, /function newFunction\(\)/);
+  // un comando che il server non ha dichiarato né proposto non parte
+  assert.equal((await post('ts5', 'request', { server: key, path: 'src/actions.ts', method: 'workspace/executeCommand', params: { command: 'rm' } })).status, 400);
+});
