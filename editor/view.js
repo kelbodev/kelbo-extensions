@@ -711,7 +711,7 @@ export default {
     });
     const langExtension = lang => { try { return CM.languages[lang]?.() || []; } catch { return []; } };
     const tabConfig = tb => ({
-      lang: tb.lang || '', indent: tb.indent || '  ', readOnly: !tb.writable, lint: !!(tb.linter || tb.languageServer), phrases: langStamp, minimap: minimapOn,
+      lang: tb.lang || '', indent: tb.indent || '  ', readOnly: !tb.writable, lint: !!(tb.linter || tb.languageServer), phrases: langStamp, minimap: minimapOn, sqlSchema: sqlStamp,
     });
     const cfgExtension = (key, tb) => {
       if (key === 'lang') return langExtension(tb.lang);
@@ -719,6 +719,7 @@ export default {
       if (key === 'readOnly') return CM.EditorState.readOnly.of(!tb.writable);
       if (key === 'lint') return tb.linter || tb.languageServer ? CM.linter(view => runLint(tb, view), { delay: 900 }) : [];
       if (key === 'minimap') return minimapExtension();
+      if (key === 'sqlSchema') return sqlSchemaExtension(tb);
       return CM.EditorState.phrases.of(cmPhrases());
     };
 
@@ -1325,6 +1326,125 @@ export default {
       });
       return stickyPlugin;
     }
+    // Completamento SQL dallo schema di un database dell'estensione database: tabelle, viste e
+    // colonne, nei file .sql e nelle query dentro i template di JavaScript/TypeScript. Il database
+    // si sceglie dalla barra di stato, per progetto (nel browser); senza scelta, quello della prima
+    // connessione collegata al progetto
+    const SQL_DB_STORE = 'kelbo.editor.sqlDb';
+    const SQL_SCHEMA_TTL = 10 * 60 * 1000;
+    const SQL_IN_SCRIPT = /\/\*\s*sql\s*\*\/\s*`|\bsql(\.\w+)?`/i;
+    let sqlStamp = 0;
+    let sqlDb = null; // { project, conn, db, label, state: 'loading'|'ready'|'error', ns, tables, error }
+    const sqlSchemas = new Map(); // conn/db → { at, ns, tables }
+    const dbApi = () => ctx.apiFor('db-client');
+    const hasDbExtension = () => ctx.hasExtension('db-client');
+    const readSqlStore = () => { try { const v = JSON.parse(localStorage.getItem(SQL_DB_STORE)); return v && typeof v === 'object' ? v : {}; } catch { return {}; } };
+    // il file usa SQL: .sql, o script con template sql`…` / /*sql*/`…` (controllato a ogni versione del testo)
+    function tabUsesSql(tab, st) {
+      if (tab.lang === 'sql') return true;
+      if (!['javascript', 'typescript'].includes(tab.lang) || !st) return false;
+      if (tab.sqlDocSeen !== st.doc) { tab.sqlDocSeen = st.doc; tab.sqlInScript = SQL_IN_SCRIPT.test(st.doc.toString()); }
+      return tab.sqlInScript;
+    }
+    function sqlSchemaExtension(tb) {
+      if (!sqlDb?.ns || sqlDb.project !== projectId || !CM.schemaCompletionSource) return [];
+      const sources = [CM.schemaCompletionSource({ dialect: CM.StandardSQL, schema: sqlDb.ns })];
+      // nei .sql le parole chiave le completa già il linguaggio; nei template no
+      if (tb.lang !== 'sql') sources.push(CM.keywordCompletionSource(CM.StandardSQL, true));
+      return sources.map(autocomplete => CM.StandardSQL.language.data.of({ autocomplete }));
+    }
+    function applySqlSchema() {
+      sqlStamp++;
+      if (editor) syncConfig(editor.view, editor.tab);
+      queueStatus();
+    }
+    // scelta del progetto: quella salvata, se no la prima connessione collegata al progetto
+    async function ensureSqlDb() {
+      if (!hasDbExtension() || !projectId || sqlDb?.project === projectId) return;
+      const project = projectId;
+      sqlDb = { project, conn: null, db: null, label: '', state: 'idle' };
+      const saved = readSqlStore()[project];
+      if (saved === null) return; // "nessun database" scelto apposta
+      let conns = [];
+      try { conns = (await dbApi().get('/connections')).connections || []; } catch { return; }
+      if (sqlDb?.project !== project) return;
+      const conn = (saved && conns.find(c => c.id === saved.conn)) || conns.find(c => c.projectId === project && !c.engineMissing);
+      const db = saved && conn?.id === saved.conn ? saved.db : conn?.defaultDb || conn?.database;
+      if (conn && db) loadSqlSchema(conn, db);
+    }
+    async function loadSqlSchema(conn, db, { force = false } = {}) {
+      const project = projectId;
+      const key = `${conn.id}/${db}`;
+      sqlDb = { project, conn: conn.id, db, label: conn.label || conn.id, state: 'loading' };
+      queueStatus();
+      let cached = sqlSchemas.get(key);
+      if (force || !cached || Date.now() - cached.at > SQL_SCHEMA_TTL) {
+        try {
+          const r = await dbApi().get(`/connections/${encodeURIComponent(conn.id)}/databases/${encodeURIComponent(db)}/schema`);
+          const ns = {};
+          for (const tb of r.tables || []) {
+            if (typeof tb?.name !== 'string') continue;
+            ns[tb.name] = {
+              self: { label: tb.name, type: 'type', detail: t(tb.view ? 'sqlDb.view' : 'sqlDb.table'), info: tb.comment || undefined },
+              children: (tb.columns || []).filter(c => typeof c?.name === 'string').map(c => ({ label: c.name, type: 'property', detail: c.type || '', info: c.comment || undefined, boost: tb.primaryKey?.includes(c.name) ? 1 : 0 })),
+            };
+          }
+          cached = { at: Date.now(), ns, tables: Object.keys(ns).length };
+          sqlSchemas.set(key, cached);
+        } catch (e) {
+          if (sqlDb?.project === project && sqlDb.conn === conn.id && sqlDb.db === db) { sqlDb = { ...sqlDb, state: 'error', error: e.message }; queueStatus(); }
+          return;
+        }
+      }
+      if (sqlDb?.project !== project || sqlDb.conn !== conn.id || sqlDb.db !== db) return; // nel frattempo scelto altro
+      sqlDb = { ...sqlDb, state: 'ready', ns: cached.ns, tables: cached.tables };
+      applySqlSchema();
+    }
+    function saveSqlChoice(value) {
+      const all = readSqlStore();
+      all[projectId] = value;
+      try { localStorage.setItem(SQL_DB_STORE, JSON.stringify(all)); } catch { /* solo per questa pagina */ }
+    }
+    // menu della barra di stato: connessioni (prima quelle del progetto), poi i database di quella scelta
+    async function sqlDbMenu(x, y) {
+      let conns = [];
+      try { conns = (await dbApi().get('/connections')).connections || []; } catch (e) { toast(e.message, 'error'); return; }
+      conns = conns.filter(c => !c.engineMissing).sort((a, b) => (b.projectId === projectId) - (a.projectId === projectId) || String(a.label).localeCompare(String(b.label)));
+      const items = [];
+      if (sqlDb?.state === 'ready' || sqlDb?.state === 'error') {
+        const conn = conns.find(c => c.id === sqlDb.conn);
+        if (conn) items.push({ label: t('sqlDb.reload'), icon: 'refresh-cw', action: () => loadSqlSchema(conn, sqlDb.db, { force: true }) }, 'separator');
+      }
+      for (const c of conns.slice(0, 40)) {
+        items.push({ label: c.projectId === projectId ? t('sqlDb.ofProject', { name: c.label || c.id }) : (c.label || c.id), icon: sqlDb?.conn === c.id ? 'check' : 'database', action: () => pickDatabase(c, x, y) });
+      }
+      if (!conns.length) items.push({ label: t('sqlDb.noConnections'), icon: 'info', disabled: true, action: () => {} });
+      items.push('separator', { label: t('sqlDb.none'), icon: 'circle-slash', action: () => { saveSqlChoice(null); sqlDb = { project: projectId, state: 'idle' }; applySqlSchema(); } });
+      ctx.ui.contextMenu(x, Math.max(8, y - 8 - Math.min(items.length, 40) * 30), items);
+    }
+    async function pickDatabase(conn, x, y) {
+      let r;
+      try { r = await dbApi().get(`/connections/${encodeURIComponent(conn.id)}/databases`); } catch (e) { toast(e.message, 'error'); return; }
+      const list = (r.databases || []).filter(d => typeof d === 'string');
+      const choose = db => { saveSqlChoice({ conn: conn.id, db }); loadSqlSchema(conn, db); };
+      if (list.length === 1) { choose(list[0]); return; }
+      if (!list.length) { toast(t('sqlDb.noDatabases'), 'error'); return; }
+      const def = r.default;
+      const sorted = [...list].sort((a, b) => (b === def) - (a === def));
+      const items = sorted.slice(0, 60).map(db => ({ label: db === def ? t('sqlDb.default', { name: db }) : db, icon: sqlDb?.conn === conn.id && sqlDb.db === db ? 'check' : 'database', action: () => choose(db) }));
+      ctx.ui.contextMenu(x, Math.max(8, y - 8 - Math.min(items.length, 40) * 30), items);
+    }
+    function sqlDbChip(tab, st) {
+      if (!hasDbExtension() || !tabUsesSql(tab, st)) return '';
+      ensureSqlDb();
+      const d = sqlDb?.project === projectId ? sqlDb : null;
+      const state = d?.state || 'idle';
+      const text = state === 'idle' ? t('sqlDb.choose') : `${d.label} · ${d.db}`;
+      const title = state === 'ready' ? t('sqlDb.ready', { count: d.tables }) : state === 'loading' ? t('sqlDb.loading') : state === 'error' ? t('sqlDb.error', { error: d.error }) : t('sqlDb.title');
+      const ic = state === 'loading' ? 'loader-circle' : state === 'error' ? 'circle-alert' : 'database';
+      return `<button class="btn btn-ghost btn-sm ed-sqldb ed-sqldb-${esc(state)}" data-ed="sqldb" title="${esc(title)}">${icon(ic)} ${esc(text)}</button>`;
+    }
+
     // Minimappa a destra: il file in piccolo, con la parte visibile evidenziata; clic o trascinamento
     // per scorrere. A lato le righe cambiate rispetto a git (verde aggiunte, giallo modificate)
     const MINIMAP_STORE = 'kelbo.editor.minimap';
@@ -1713,7 +1833,7 @@ export default {
       const prev = CM;
       try {
         CM = m;
-        cfg = { lang: new CM.Compartment(), indent: new CM.Compartment(), readOnly: new CM.Compartment(), lint: new CM.Compartment(), phrases: new CM.Compartment(), minimap: new CM.Compartment() };
+        cfg = { lang: new CM.Compartment(), indent: new CM.Compartment(), readOnly: new CM.Compartment(), lint: new CM.Compartment(), phrases: new CM.Compartment(), minimap: new CM.Compartment(), sqlSchema: new CM.Compartment() };
         baseExtensions = buildBase();
       } catch (e) { CM = prev; cfg = null; baseExtensions = null; throw e; }
       for (const tb of tabs) if (tb.kind === 'text') ensureState(tb);
@@ -2330,7 +2450,7 @@ export default {
         left: `<span class="ed-status-path">${esc(tab.path)}</span>
         ${gs ? `<span class="ed-git-badge ed-git-${gs}">${esc(t(`git.${gs}`))}</span>` : ''}
         ${tab.writable ? '' : `<span class="ed-badge" title="${esc(t('editor.readOnlyTitle'))}">${icon('lock')} ${esc(t('editor.readOnly'))}</span>`}`,
-        chips: `${problems}${lspChips}`,
+        chips: `${problems}${lspChips}${st ? sqlDbChip(tab, st) : ''}`,
         pos: `<span>${esc(pos)}</span>
         <span>${esc(lines)}</span>
         <span>${esc(lang || t('editor.plain'))}</span>`,
@@ -2352,6 +2472,7 @@ export default {
       else if (a === 'diff') openDiff(tab.path);
       else if (a === 'format') formatTab(tab);
       else if (a === 'keys') showKeys();
+      else if (a === 'sqldb') { const r = e.target.closest('[data-ed]').getBoundingClientRect(); sqlDbMenu(r.left, r.top); }
       else if (a === 'output') { const r = e.target.closest('[data-ed]').getBoundingClientRect(); outputMenu(r.left, r.top); }
       else if (a === 'lsp') restartServers(tab);
       else if (a === 'lint' && editor) {

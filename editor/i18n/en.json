@@ -263,5 +263,18 @@
   "outline.empty": "No symbols in this file",
   "outline.noMatch": "No symbol with this name",
   "menu.showMinimap": "Show the minimap",
-  "menu.hideMinimap": "Hide the minimap"
+  "menu.hideMinimap": "Hide the minimap",
+  "sqlDb.title": "Database to complete tables and columns in queries",
+  "sqlDb.choose": "Database",
+  "sqlDb.loading": "Reading the schema…",
+  "sqlDb.ready": "{count} tables and views to complete in queries · click to change database",
+  "sqlDb.error": "Schema not read: {error}",
+  "sqlDb.reload": "Read the schema again",
+  "sqlDb.ofProject": "{name} (of the project)",
+  "sqlDb.noConnections": "No connections in the database extension",
+  "sqlDb.noDatabases": "The connection has no readable databases",
+  "sqlDb.none": "No database",
+  "sqlDb.default": "{name} (default)",
+  "sqlDb.table": "table",
+  "sqlDb.view": "view"
 }

@@ -4,6 +4,9 @@ All notable changes to the `editor` extension. The format follows [Keep a Change
 
 ## [Unreleased]
 
+### Added
+- **Tables and columns completed in SQL from a database** of the database extension (`db-client`): in `.sql` files and in the queries inside JavaScript/TypeScript templates (`/*sql*/\`…\``, ``sql`…` ``), table and view names are completed with their kind, and after `table.` its columns with their type and comment; inside templates the SQL keywords too. The database is chosen from the chip in the status bar (connections linked to the project first, then the database), remembered per project in the browser; without a choice, the first connection linked to the project with its default database is used. The schema is read once and kept for 10 minutes, and can be read again from the same menu.
+
 ## [2.7.0] - 2026-12-23
 
 ### Added

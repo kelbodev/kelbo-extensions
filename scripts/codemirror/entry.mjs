@@ -8,6 +8,7 @@ export { autocompletion, completionKeymap, closeBrackets, closeBracketsKeymap, c
 export { linter, lintGutter, setDiagnostics, lintKeymap, openLintPanel, closeLintPanel, forceLinting, diagnosticCount, nextDiagnostic } from '@codemirror/lint';
 export { tags, highlightTree } from '@lezer/highlight';
 export { showMinimap } from '@replit/codemirror-minimap';
+export { StandardSQL, schemaCompletionSource, keywordCompletionSource } from '@codemirror/lang-sql';
 
 import { javascript } from '@codemirror/lang-javascript';
 import { parseMixed } from '@lezer/common';

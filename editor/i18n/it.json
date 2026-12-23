@@ -263,5 +263,18 @@
   "outline.empty": "Nessun simbolo in questo file",
   "outline.noMatch": "Nessun simbolo con questo nome",
   "menu.showMinimap": "Mostra la minimappa",
-  "menu.hideMinimap": "Nascondi la minimappa"
+  "menu.hideMinimap": "Nascondi la minimappa",
+  "sqlDb.title": "Database per completare tabelle e colonne nelle query",
+  "sqlDb.choose": "Database",
+  "sqlDb.loading": "Lettura dello schema…",
+  "sqlDb.ready": "{count} tabelle e viste da completare nelle query · clic per cambiare database",
+  "sqlDb.error": "Schema non letto: {error}",
+  "sqlDb.reload": "Rileggi lo schema",
+  "sqlDb.ofProject": "{name} (del progetto)",
+  "sqlDb.noConnections": "Nessuna connessione nell'estensione database",
+  "sqlDb.noDatabases": "La connessione non ha database leggibili",
+  "sqlDb.none": "Nessun database",
+  "sqlDb.default": "{name} (predefinito)",
+  "sqlDb.table": "tabella",
+  "sqlDb.view": "vista"
 }
