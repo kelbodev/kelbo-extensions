@@ -4,6 +4,8 @@ All notable changes to the `editor` extension. The format follows [Keep a Change
 
 ## [Unreleased]
 
+## [2.0.0] - 2026-12-23
+
 ### Changed
 - **The editor is now CodeMirror 6** instead of a text area with highlight.js on top. Everything that was there stays (tabs, find and replace, go to line, comments, brackets, line operations, Prettier, changed lines in the margin with *Restore as in the commit*, tabs restored, links from the outputs and the Git section, master password), with CodeMirror's own editing underneath: undo and redo **per tab**, kept while you switch tabs; large files highlighted and fast (no more 300 KB limit, only the visible part is drawn); better indentation for each language.
 - Colours of the syntax, selection, gutters, panels and tooltips come from the variables of the active Kelbo theme; CodeMirror's own texts (folding, completion, problems) are in the Kelbo language.
