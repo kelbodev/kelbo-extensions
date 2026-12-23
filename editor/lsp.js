@@ -184,9 +184,24 @@ function createLsp(ctx, { project, resolve, maxFile }) {
     if (msg.method === 'textDocument/publishDiagnostics') {
       const where = fromUri(s.root, msg.params?.uri);
       if (where.path) setDiagnostics(s, where.path, msg.params.diagnostics);
-    } else if (msg.method === 'window/logMessage' || msg.method === 'window/showMessage') {
+    } else if (msg.method === 'window/showMessage') {
+      notifyUser(s, msg.params);
+    } else if (msg.method === 'window/logMessage') {
       if ((msg.params?.type || 4) <= 2) addLog(s, msg.params?.message || '');
     }
+  }
+
+  // messaggi del server per l'utente (window/showMessage, showMessageRequest): all'editor, che li
+  // mostra; gli errori e gli avvisi anche nel log del server. Uguali e ravvicinati: uno solo
+  function notifyUser(s, params) {
+    const message = String(params?.message || '').slice(0, 2000);
+    if (!message) return;
+    const type = [1, 2, 3, 4].includes(params?.type) ? params.type : 3;
+    if (type <= 2) addLog(s, message);
+    const now = Date.now();
+    if (s.lastNotice?.message === message && now - s.lastNotice.at < 30000) return;
+    s.lastNotice = { message, at: now };
+    publish(s.projectId, 'message', { server: s.key, title: s.title, type, message });
   }
 
   function setDiagnostics(s, rel, diagnostics) {
@@ -224,7 +239,8 @@ function createLsp(ctx, { project, resolve, maxFile }) {
       return { result: (params?.items || []).map(it => (it.section ? String(it.section).split('.').reduce((o, k) => (o && typeof o === 'object' ? o[k] : undefined), s.settings) ?? null : s.settings)) };
     }
     if (method === 'workspace/workspaceFolders') return { result: [{ uri: toUri(s.root), name: path.basename(s.root) }] };
-    if (['client/registerCapability', 'client/unregisterCapability', 'window/workDoneProgress/create', 'window/showMessageRequest', 'workspace/semanticTokens/refresh', 'workspace/inlayHint/refresh', 'workspace/codeLens/refresh'].includes(method)) return { result: null };
+    if (method === 'window/showMessageRequest') { notifyUser(s, params); return { result: null }; }
+    if (['client/registerCapability', 'client/unregisterCapability', 'window/workDoneProgress/create', 'workspace/semanticTokens/refresh', 'workspace/inlayHint/refresh', 'workspace/codeLens/refresh'].includes(method)) return { result: null };
     return { error: { code: -32601, message: `${method} not supported` } };
   }
 

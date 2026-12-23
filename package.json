@@ -9,6 +9,7 @@
     "db-postgres",
     "db-sqlite",
     "docker",
+    "lsp-php",
     "lsp-typescript",
     "mongo-client",
     "terminal"

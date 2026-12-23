@@ -945,6 +945,9 @@ export default {
         const d = diagsOf(data.path);
         if (data.diagnostics.length) d.set(data.server, data.diagnostics); else d.delete(data.server);
         if (editor?.tab.path === data.path) refreshDiagnostics();
+      } else if (type === 'message') {
+        // messaggio del server per l'utente: con il nome del server
+        toast(`${pick(data.title)}: ${data.message}`, data.type === 1 ? 'error' : 'info');
       } else if (type === 'state') {
         for (const tab of tabs) {
           const s = tab.lsp?.servers.find(x => x.key === data.key);
