@@ -4,6 +4,9 @@ All notable changes to the `editor` extension. The format follows [Keep a Change
 
 ## [Unreleased]
 
+### Fixed
+- **Go to definition** (F12, menu, paths in the outputs, *Open in the code*) into another tab put the cursor on the right line but could leave the view where the file was before: the scroll position of the tab, restored on the next frame, overwrote the jump. The view now centres the target line, also when the editor was hidden (opened from another section).
+
 ## [2.12.1] - 2026-12-23
 
 ### Fixed

@@ -2491,7 +2491,15 @@ export default {
       if (find.open) applyQuery();
       const [top, left] = tab.scroll || [0, 0];
       view.scrollDOM.scrollTop = top; view.scrollDOM.scrollLeft = left;
-      requestAnimationFrame(() => { if (editor?.view === view && !tab.pendingPos) { view.scrollDOM.scrollTop = top; view.scrollDOM.scrollLeft = left; } });
+      // al frame dopo (vista misurata): di nuovo la posizione di prima, o la riga di destinazione se
+      // si è arrivati con un salto (vai alla definizione, percorsi delle uscite, Apri nel codice…), che
+      // applyPending fa subito ma che la vista appena mostrata può non aver ancora potuto scorrere
+      const jumping = !!tab.pendingPos;
+      requestAnimationFrame(() => {
+        if (editor?.view !== view) return;
+        if (jumping) view.dispatch({ effects: CM.EditorView.scrollIntoView(view.state.selection.main.head, { y: 'center' }) });
+        else { view.scrollDOM.scrollTop = top; view.scrollDOM.scrollLeft = left; }
+      });
       if (keepFocus) findDom?.querySelector('[data-find-input="q"]')?.focus();
       else view.focus();
       applyPending();
@@ -2547,6 +2555,10 @@ export default {
       const at = Math.min(l.from + Math.max(0, (column | 0) - 1), l.to);
       view.dispatch({ selection: { anchor: at, head: Math.min(at + length, doc.length) }, effects: CM.EditorView.scrollIntoView(at, { y: 'center' }) });
       view.focus();
+      // vista appena mostrata (da un'altra sezione) o non ancora misurata: lo scorrimento si ripete
+      requestAnimationFrame(() => {
+        if (editor?.view === view && view.state.selection.main.anchor === at) view.dispatch({ effects: CM.EditorView.scrollIntoView(at, { y: 'center' }) });
+      });
     }
 
     // Scorciatoie, solo con la sezione visibile e nessuna finestra aperta sopra (quelle del testo
