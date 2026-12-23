@@ -1194,6 +1194,100 @@ export default {
       scheduleHints(0);
     }
 
+    // Righe fisse in cima mentre si scorre (sticky scroll): le righe di apertura dei blocchi che
+    // contengono la prima riga visibile (classe, funzione, if, cicli…), dall'albero sintattico e dalle
+    // piegature di CodeMirror, quindi per ogni linguaggio con un parser. Clic: si va a quella riga.
+    const STICKY_STORE = 'kelbo.editor.sticky';
+    const STICKY_MAX = 5;
+    let stickyOn = (() => { try { return localStorage.getItem(STICKY_STORE) !== '0'; } catch { return true; } })();
+    let hlStyle = null, stickyPlugin = null;
+    // righe di apertura dei blocchi aperti alla riga line (dalla più esterna)
+    function scopesAt(state, line) {
+      const tree = CM.syntaxTree(state);
+      const indent = /^\s*/.exec(line.text)[0].length;
+      const out = [];
+      for (let n = tree.resolveInner(Math.min(line.from + indent, line.to), 1); n; n = n.parent) {
+        const sl = state.doc.lineAt(n.from);
+        if (sl.number >= line.number || out.includes(sl.number)) continue;
+        const f = CM.foldable(state, sl.from, sl.to);
+        if (f && f.to >= line.from) out.push(sl.number);
+      }
+      return out.reverse();
+    }
+    function stickyExtension() {
+      stickyPlugin = CM.ViewPlugin.fromClass(class {
+        constructor(view) {
+          this.view = view;
+          this.dom = document.createElement('div');
+          this.dom.className = 'ed-sticky';
+          this.dom.setAttribute('aria-hidden', 'true');
+          view.dom.appendChild(this.dom);
+          this.key = '';
+          this.raf = 0;
+          this.onScroll = () => this.schedule();
+          view.scrollDOM.addEventListener('scroll', this.onScroll, { passive: true });
+          this.dom.addEventListener('mousedown', e => {
+            const row = e.target.closest('[data-line]');
+            if (!row) return;
+            e.preventDefault();
+            const v = this.view, line = v.state.doc.line(Number(row.dataset.line));
+            const above = Number(row.dataset.index) * v.defaultLineHeight;
+            v.dispatch({ selection: { anchor: line.from + /^\s*/.exec(line.text)[0].length }, effects: CM.EditorView.scrollIntoView(line.from, { y: 'start', yMargin: above }) });
+            v.focus();
+          });
+          this.schedule();
+        }
+        update(u) { if (u.docChanged || u.viewportChanged || u.geometryChanged || u.transactions.some(tr => tr.reconfigured)) this.schedule(); }
+        schedule() { if (!this.raf) this.raf = requestAnimationFrame(() => { this.raf = 0; this.draw(); }); }
+        draw() {
+          const v = this.view;
+          const clear = () => { if (this.key) { this.key = ''; this.dom.innerHTML = ''; this.dom.hidden = true; } };
+          if (!stickyOn || !v.dom.isConnected) { clear(); return; }
+          const lh = v.defaultLineHeight;
+          const top = v.scrollDOM.scrollTop - v.documentPadding.top;
+          if (top <= 0) { clear(); return; }
+          // la riga sotto le righe fisse: due passaggi, il numero di righe fisse sposta quella in cima
+          let lines = [];
+          for (let pass = 0, n = 0; pass < 2; pass++) {
+            const block = v.lineBlockAtHeight(Math.max(0, top + n * lh));
+            lines = scopesAt(v.state, v.state.doc.lineAt(block.from)).slice(-STICKY_MAX);
+            n = lines.length;
+          }
+          if (!lines.length) { clear(); return; }
+          const gutters = v.dom.querySelector('.cm-gutters');
+          const gw = gutters ? gutters.offsetWidth : 0;
+          const lineEl = v.contentDOM.querySelector('.cm-line');
+          const pad = lineEl ? parseFloat(getComputedStyle(lineEl).paddingLeft) || 0 : 0;
+          const shift = v.contentDOM.getBoundingClientRect().left - v.dom.getBoundingClientRect().left + pad - gw;
+          const key = `${lines.join(',')}|${gw}|${Math.round(shift)}|${v.scrollDOM.clientWidth}|${v.state.doc.length}`;
+          if (key === this.key) return;
+          this.key = key;
+          const tree = CM.syntaxTree(v.state);
+          const rows = lines.map((n, i) => {
+            const line = v.state.doc.line(n);
+            const text = line.text.slice(0, 400);
+            let html = '', at = line.from;
+            const put = (from, to, cls) => { if (to <= from || from < at) return; if (from > at) html += esc(v.state.sliceDoc(at, from)); html += cls ? `<span class="${cls}">${esc(v.state.sliceDoc(from, to))}</span>` : esc(v.state.sliceDoc(from, to)); at = to; };
+            if (hlStyle) CM.highlightTree(tree, hlStyle, (from, to, cls) => put(Math.max(from, at), Math.min(to, line.from + text.length), cls), line.from, line.from + text.length);
+            if (at < line.from + text.length) html += esc(v.state.sliceDoc(at, line.from + text.length));
+            return `<div class="ed-sticky-row" data-line="${n}" data-index="${i}" title="${esc(t('sticky.goTo', { line: fmt.number(n) }))}" style="height:${lh}px;line-height:${lh}px">
+              <span class="ed-sticky-gut" style="width:${gw}px">${fmt.number(n)}</span><span class="ed-sticky-code"><span style="margin-left:${shift}px">${html}</span></span></div>`;
+          });
+          this.dom.style.width = `${v.scrollDOM.clientWidth}px`;
+          this.dom.innerHTML = rows.join('');
+          this.dom.hidden = false;
+        }
+        destroy() { cancelAnimationFrame(this.raf); this.view.scrollDOM.removeEventListener('scroll', this.onScroll); this.dom.remove(); }
+      });
+      return stickyPlugin;
+    }
+    function toggleSticky() {
+      stickyOn = !stickyOn;
+      try { localStorage.setItem(STICKY_STORE, stickyOn ? '1' : '0'); } catch { /* solo per questa pagina */ }
+      const p = editor && editor.view.plugin(stickyPlugin);
+      if (p) { p.key = 'x'; p.draw(); }
+    }
+
     // menu contestuale del codice: comandi del language server, appunti, commento, formattazione
     function codeMenu(e, view) {
       const tab = editor?.tab;
@@ -1234,7 +1328,9 @@ export default {
         'separator',
         { label: t('menu.comment'), icon: 'message-square-code', disabled: readOnly, action: () => { CM.toggleComment(view); view.focus(); } },
         ...(tab.formatter ? [{ label: t('menu.format'), icon: 'wand-sparkles', disabled: readOnly, action: () => formatTab(tab) }] : []),
-        ...(readyServers(tab, 'inlayHint').length ? ['separator', { label: t(hintsOn ? 'menu.hideHints' : 'menu.showHints'), icon: hintsOn ? 'eye-off' : 'eye', action: toggleHints }] : []),
+        'separator',
+        { label: t(stickyOn ? 'menu.hideSticky' : 'menu.showSticky'), icon: stickyOn ? 'pin-off' : 'pin', action: toggleSticky },
+        ...(readyServers(tab, 'inlayHint').length ? [ { label: t(hintsOn ? 'menu.hideHints' : 'menu.showHints'), icon: hintsOn ? 'eye-off' : 'eye', action: toggleHints }] : []),
       );
       ctx.ui.contextMenu(e.clientX, e.clientY, items);
       return true;
@@ -1409,7 +1505,8 @@ export default {
           },
         }),
         CM.highlightActiveLine(), CM.highlightSelectionMatches(),
-        CM.syntaxHighlighting(highlightStyle()),
+        CM.syntaxHighlighting(hlStyle = highlightStyle()),
+        stickyExtension(),
         CM.search({ top: true, createPanel: view => createFindPanel(view) }),
         CM.keymap.of([...CM.closeBracketsKeymap, ...keys, ...CM.defaultKeymap, ...CM.historyKeymap, ...CM.foldKeymap, ...CM.completionKeymap, ...CM.lintKeymap]),
         editorTheme(),

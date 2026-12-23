@@ -243,5 +243,8 @@
   "menu.format": "Format file",
   "menu.showHints": "Show parameter names",
   "menu.hideHints": "Hide parameter names",
-  "menu.clipboardDenied": "The browser does not allow the clipboard from here: use Ctrl/⌘+C, X or V"
+  "menu.clipboardDenied": "The browser does not allow the clipboard from here: use Ctrl/⌘+C, X or V",
+  "sticky.goTo": "Go to line {line}",
+  "menu.showSticky": "Keep enclosing blocks at the top while scrolling",
+  "menu.hideSticky": "No enclosing blocks at the top"
 }

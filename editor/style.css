@@ -154,3 +154,10 @@
 .ed .ed-hint{display:inline-block;padding:0 4px;margin:0 1px;border-radius:4px;background:color-mix(in srgb,var(--muted) 14%,transparent);color:var(--muted);font-size:.86em;line-height:1.35;vertical-align:baseline;opacity:.9;user-select:none;pointer-events:none}
 .ed .ed-hint-l{margin-left:4px}
 .ed .ed-hint-r{margin-right:4px}
+/* righe fisse in cima (sticky scroll): aperture dei blocchi che contengono la parte visibile */
+.ed .ed-sticky{position:absolute;top:0;left:0;z-index:3;background:var(--bg);border-bottom:1px solid var(--border);box-shadow:0 4px 8px -4px rgba(0,0,0,.45);font-family:var(--font);overflow:hidden}
+.ed .ed-sticky[hidden]{display:none}
+.ed .ed-sticky-row{display:flex;white-space:pre;cursor:pointer}
+.ed .ed-sticky-row:hover{background:var(--surface2)}
+.ed .ed-sticky-gut{flex-shrink:0;box-sizing:border-box;padding-right:14px;text-align:right;color:var(--muted);opacity:.7}
+.ed .ed-sticky-code{flex:1;overflow:hidden;min-width:0}

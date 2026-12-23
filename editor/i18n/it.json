@@ -243,5 +243,8 @@
   "menu.format": "Formatta il file",
   "menu.showHints": "Mostra i nomi dei parametri",
   "menu.hideHints": "Nascondi i nomi dei parametri",
-  "menu.clipboardDenied": "Il browser non permette di usare gli appunti da qui: usa Ctrl/⌘+C, X o V"
+  "menu.clipboardDenied": "Il browser non permette di usare gli appunti da qui: usa Ctrl/⌘+C, X o V",
+  "sticky.goTo": "Vai alla riga {line}",
+  "menu.showSticky": "Blocchi fissi in cima mentre scorri",
+  "menu.hideSticky": "Niente blocchi fissi in cima"
 }
