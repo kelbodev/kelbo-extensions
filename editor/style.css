@@ -228,3 +228,7 @@
 /* language server al lavoro (indicizzazione): rotellina e percentuale */
 .ed .ed-lsp-busy svg{animation:ed-spin 1s linear infinite}
 .ed .ed-lsp-work{margin-inline-start:6px;color:var(--muted);font-variant-numeric:tabular-nums}
+/* schede trascinate: segno dove si posano */
+.ed-tab.ed-tab-dragging{opacity:.45}
+.ed-tab.ed-tab-drop-before{box-shadow:inset 2px 0 0 var(--ext-color)}
+.ed-tab.ed-tab-drop-after{box-shadow:inset -2px 0 0 var(--ext-color)}

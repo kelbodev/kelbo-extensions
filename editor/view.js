@@ -650,11 +650,11 @@ export default {
           { id: 'discard', label: t('dialog.discardClose'), cls: 'btn-danger' },
           ...(tab.writable ? [{ id: 'save', label: t('dialog.saveClose'), cls: 'btn-primary', icon: 'save' }] : []),
         ]);
-        if (choice === 'save') { if (!(await save(tab))) return; }
-        else if (choice !== 'discard') return;
+        if (choice === 'save') { if (!(await save(tab))) return false; }
+        else if (choice !== 'discard') return false;
       }
       i = tabs.indexOf(tab); // nel frattempo le schede possono essere cambiate
-      if (i < 0) return;
+      if (i < 0) return true;
       keepEditorState();
       rememberPosition(tab);
       lspClose(tab);
@@ -662,10 +662,35 @@ export default {
       if (current >= tabs.length || i < current) current = Math.max(0, current - (i <= current ? 1 : 0));
       if (!tabs.length) current = -1;
       renderTabs(); renderEditor(); renderTree();
+      return true;
+    }
+    // più schede insieme (menu della scheda): una alla volta, ognuna con la sua domanda se non è
+    // salvata; Annulla ferma le altre
+    async function closeTabs(list) {
+      for (const tb of list) {
+        const i = tabs.indexOf(tb);
+        if (i >= 0 && !(await closeTab(i))) return;
+      }
+    }
+    function tabMenu(i, x, y) {
+      const tb = tabs[i];
+      if (!tb) return;
+      const others = tabs.filter(x => x !== tb), left = tabs.slice(0, i), right = tabs.slice(i + 1), saved = tabs.filter(x => !dirty(x));
+      ctx.ui.contextMenu(x, y, [
+        { icon: 'x', label: t('tabs.close'), action: () => closeTabs([tb]) },
+        { icon: 'copy-x', label: t('tabs.closeOthers'), disabled: !others.length, action: () => closeTabs(others) },
+        { icon: 'arrow-left-to-line', label: t('tabs.closeLeft'), disabled: !left.length, action: () => closeTabs(left) },
+        { icon: 'arrow-right-to-line', label: t('tabs.closeRight'), disabled: !right.length, action: () => closeTabs(right) },
+        { icon: 'check-check', label: t('tabs.closeSaved'), disabled: !saved.length, action: () => closeTabs(saved) },
+        { icon: 'circle-x', label: t('tabs.closeAll'), action: () => closeTabs([...tabs]) },
+        'separator',
+        { icon: 'copy', label: t('tabs.copyPath'), action: () => navigator.clipboard?.writeText(tb.path).then(() => toast(t('tabs.copied', { path: tb.path }), 'success'), () => {}) },
+        { icon: 'folder-tree', label: t('tabs.reveal'), action: () => { activate(tabs.indexOf(tb)); } },
+      ]);
     }
     function renderTabs() {
       if (locked) { $(ctx.root, 'tabs').innerHTML = ''; return; }
-      $(ctx.root, 'tabs').innerHTML = tabs.map((tb, i) => `<div class="ed-tab ${i === current ? 'active' : ''}" data-tab="${i}" title="${esc(tb.path)}">
+      $(ctx.root, 'tabs').innerHTML = tabs.map((tb, i) => `<div class="ed-tab ${i === current ? 'active' : ''}" data-tab="${i}" draggable="true" title="${esc(tb.path)}">
           <span class="ed-tab-name">${esc(baseName(tb.path))}</span>
           ${dirty(tb) ? `<span class="ed-dot" title="${esc(t('editor.modified'))}"></span>` : ''}
           <button class="ed-tab-close" data-close="${i}" title="${esc(t('editor.close'))}" aria-label="${esc(t('editor.close'))}">${icon('x')}</button>
@@ -678,6 +703,58 @@ export default {
       const tb = e.target.closest('[data-tab]');
       if (tb) activate(Number(tb.dataset.tab));
     });
+    $(ctx.root, 'tabs').addEventListener('contextmenu', e => {
+      const tb = e.target.closest('[data-tab]');
+      if (!tb) return;
+      e.preventDefault();
+      tabMenu(Number(tb.dataset.tab), e.clientX, e.clientY);
+    });
+    // trascinamento delle schede: si posano prima o dopo quella sotto il mouse (metà sinistra o destra)
+    {
+      const bar = $(ctx.root, 'tabs');
+      let from = -1;
+      const clearMarks = () => bar.querySelectorAll('.ed-tab-drop-before, .ed-tab-drop-after').forEach(el => el.classList.remove('ed-tab-drop-before', 'ed-tab-drop-after'));
+      const target = e => {
+        const el = e.target.closest('[data-tab]');
+        if (!el) return null;
+        const r = el.getBoundingClientRect();
+        return { el, i: Number(el.dataset.tab), after: e.clientX > r.left + r.width / 2 };
+      };
+      bar.addEventListener('dragstart', e => {
+        const el = e.target.closest?.('[data-tab]');
+        if (!el) return;
+        from = Number(el.dataset.tab);
+        e.dataTransfer.effectAllowed = 'move';
+        e.dataTransfer.setData('text/plain', tabs[from]?.path || '');
+        el.classList.add('ed-tab-dragging');
+      });
+      bar.addEventListener('dragover', e => {
+        if (from < 0) return;
+        const tg = target(e);
+        if (!tg) return;
+        e.preventDefault();
+        e.dataTransfer.dropEffect = 'move';
+        clearMarks();
+        if (tg.i !== from) tg.el.classList.add(tg.after ? 'ed-tab-drop-after' : 'ed-tab-drop-before');
+      });
+      bar.addEventListener('dragleave', e => { if (!bar.contains(e.relatedTarget)) clearMarks(); });
+      bar.addEventListener('drop', e => {
+        if (from < 0) return;
+        e.preventDefault();
+        const tg = target(e);
+        clearMarks();
+        if (!tg || tg.i === from) return;
+        const active = tabs[current];
+        const [moved] = tabs.splice(from, 1);
+        let to = tg.i + (tg.after ? 1 : 0);
+        if (from < to) to--;
+        tabs.splice(to, 0, moved);
+        current = tabs.indexOf(active);
+        from = -1;
+        renderTabs();
+      });
+      bar.addEventListener('dragend', () => { from = -1; clearMarks(); bar.querySelector('.ed-tab-dragging')?.classList.remove('ed-tab-dragging'); });
+    }
     // clic centrale chiude, come nei browser
     $(ctx.root, 'tabs').addEventListener('auxclick', e => {
       const tb = e.target.closest('[data-tab]');

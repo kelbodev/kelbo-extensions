@@ -321,5 +321,14 @@
   "lsp.busyHint": "Finché non ha finito, errori, definizioni e completamenti possono mancare",
   "lsp.failedShort": "Language server",
   "lsp.openFailed": "Il file non è arrivato al language server: {error}",
-  "lsp.retry": "Riprova"
+  "lsp.retry": "Riprova",
+  "tabs.close": "Chiudi",
+  "tabs.closeOthers": "Chiudi le altre",
+  "tabs.closeLeft": "Chiudi quelle a sinistra",
+  "tabs.closeRight": "Chiudi quelle a destra",
+  "tabs.closeSaved": "Chiudi quelle salvate",
+  "tabs.closeAll": "Chiudi tutte",
+  "tabs.copyPath": "Copia il percorso",
+  "tabs.copied": "Copiato: {path}",
+  "tabs.reveal": "Mostra nell'albero"
 }

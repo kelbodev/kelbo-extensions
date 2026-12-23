@@ -4,6 +4,10 @@ All notable changes to the `editor` extension. The format follows [Keep a Change
 
 ## [Unreleased]
 
+### Added
+- **Tab menu** (right click on a tab): *Close*, *Close others*, *Close to the left*, *Close to the right*, *Close saved*, *Close all*, *Copy path*, *Reveal in the tree*. Unsaved tabs ask one at a time; *Cancel* stops the ones after.
+- **Tabs reordered by drag and drop**, with a mark where they land; the order is kept with the open tabs.
+
 ## [2.12.2] - 2026-12-23
 
 ### Fixed
