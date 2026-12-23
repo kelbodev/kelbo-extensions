@@ -4,6 +4,8 @@ All notable changes to the `editor` extension. The format follows [Keep a Change
 
 ## [Unreleased]
 
+## [2.6.1] - 2026-12-23
+
 ### Fixed
 - The buttons of the status bar no longer flicker while moving the cursor or typing: the bar is updated in parts, and only the part that changed is redrawn (before, the whole bar was rewritten at every cursor move).
 
