@@ -4,6 +4,8 @@ All notable changes to the `editor` extension. The format follows [Keep a Change
 
 ## [Unreleased]
 
+## [2.2.0] - 2026-12-23
+
 ### Added
 - **Context menu on the code** (right click): go to definition, go to type definition, find references, rename symbol (when a language server handles the file, also while it is still starting), cut, copy, paste, toggle comment, format with Prettier, show or hide the parameter names.
 - **Parameter names next to the arguments** (inlay hints of the language server, e.g. `total(shapes: [sq], scale: 2)`), for the visible part of the file and updated while you type; they can be hidden from the context menu (remembered in the browser).
