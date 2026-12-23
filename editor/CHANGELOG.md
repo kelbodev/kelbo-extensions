@@ -4,6 +4,8 @@ All notable changes to the `editor` extension. The format follows [Keep a Change
 
 ## [Unreleased]
 
+## [2.5.0] - 2026-12-23
+
 ### Added
 - **Outline of the file** at the bottom of the sidebar: classes, interfaces, functions, methods, properties, constants, nested as in the code, with an icon per kind and a filter; click one to go there, and the symbol the cursor is in is marked while you move. From the language server (`textDocument/documentSymbol`) when there is one, otherwise from the syntax tree (JavaScript, TypeScript, PHP, Python, CSS rules, Markdown headings). It can be collapsed (remembered in the browser).
 
