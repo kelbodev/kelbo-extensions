@@ -2360,7 +2360,9 @@ export default {
       const list = tab.lsp?.servers || [];
       const rows = list.map(s => `<p><b>${esc(pick(s.title) || s.key)}</b> · ${esc(t(`lsp.state.${s.state}`))}${s.error ? `<br><span class="ed-lsp-err">${esc(reasonText(s.error))}</span>` : ''}</p>`).join('');
       const keys = list.filter(s => s.state !== 'unavailable').map(s => s.key);
-      const choice = await askChoice(t('lsp.title'), null, keys.length ? [{ id: 'restart', label: t('lsp.restart'), cls: 'btn-primary', icon: 'rotate-ccw' }] : [], { html: rows || esc(tab.lsp?.error || ''), cancel: 'core.action.close' });
+      const failed = !list.length && tab.lsp?.error;
+      const choice = await askChoice(t('lsp.title'), null, keys.length ? [{ id: 'restart', label: t('lsp.restart'), cls: 'btn-primary', icon: 'rotate-ccw' }] : failed ? [{ id: 'retry', label: t('lsp.retry'), cls: 'btn-primary', icon: 'rotate-ccw' }] : [], { html: rows || `<p class="ed-dialog-text">${esc(failed ? t('lsp.openFailed', { error: tab.lsp.error }) : '')}</p>`, cancel: 'core.action.close' });
+      if (choice === 'retry') { tab.lsp = null; lspOpen(tab); return; }
       if (choice !== 'restart') return;
       for (const key of keys) await lspApi('restart', { server: key }, true).catch(e => toast(e.message, 'error'));
       for (const tb of tabs) if (tb.lsp?.servers.some(s => keys.includes(s.key))) tb.lsp.dead = true;
@@ -2990,6 +2992,9 @@ export default {
       // language server del file: in avvio, pronto, non disponibile o fermo
       const lspChips = !tab.languageServer ? '' : tab.lspOpening && !tab.lsp?.servers.length
         ? `<button class="btn btn-ghost btn-sm ed-lsp" data-ed="lsp" title="${esc(t('lsp.starting'))}">${icon('loader-circle')} ${esc(t('lsp.starting'))}</button>`
+        // il file non è arrivato ai language server (es. Kelbo che rifiuta il corpo troppo grande)
+        : tab.lsp?.error && !tab.lsp.servers.length
+        ? `<button class="btn btn-ghost btn-sm ed-lsp ed-lsp-error" data-ed="lsp" title="${esc(t('lsp.openFailed', { error: tab.lsp.error }))}">${icon('circle-alert')} ${esc(t('lsp.failedShort'))}</button>`
         : (tab.lsp?.servers || []).map(s => {
           // lavoro in corso (indicizzazione…): rotellina e percentuale; errori e definizioni arrivano dopo
           const busy = s.state === 'ready' && s.progress ? s.progress : null;

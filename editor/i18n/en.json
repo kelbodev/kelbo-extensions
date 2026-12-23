@@ -318,5 +318,8 @@
   "lsp.indexing": "Indexing the project",
   "lsp.indexingShort": "indexing",
   "lsp.working": "working",
-  "lsp.busyHint": "Until it is done, errors, definitions and completions may be missing"
+  "lsp.busyHint": "Until it is done, errors, definitions and completions may be missing",
+  "lsp.failedShort": "Language server",
+  "lsp.openFailed": "The file did not reach the language server: {error}",
+  "lsp.retry": "Try again"
 }

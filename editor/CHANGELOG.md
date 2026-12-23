@@ -4,6 +4,9 @@ All notable changes to the `editor` extension. The format follows [Keep a Change
 
 ## [Unreleased]
 
+### Fixed
+- A file that could not be sent to the language servers (e.g. *request entity too large* from Kelbo before 2.58.1, for files above 100 KB) left the status bar without any sign: now a *Language server* chip shows the reason and its dialog offers *Try again*.
+
 ## [2.12.0] - 2026-12-23
 
 ### Added
