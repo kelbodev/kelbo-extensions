@@ -4,6 +4,8 @@ All notable changes to the `editor` extension. The format follows [Keep a Change
 
 ## [Unreleased]
 
+## [2.9.0] - 2026-12-23
+
 ### Added
 - **SQL inside PHP strings**, coloured as SQL and with tables, columns and keywords completed from the database chosen in the status bar: heredoc and nowdoc with the `SQL` label (`<<<SQL`), strings preceded by `/*sql*/`, and strings that start like a query (`SELECT` in capitals, `select … from`, `INSERT INTO`, `UPDATE … SET`, `DELETE FROM`, `REPLACE INTO`, `WITH … AS (`, `CREATE/ALTER/DROP TABLE`…). Interpolated variables (`$id`, `{$row->id}`) stay PHP; text like "Select an option" is left alone.
 
