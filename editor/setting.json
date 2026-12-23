@@ -60,6 +60,11 @@
       },
       {
         "method": "POST",
+        "path": "/projects/:id/replace",
+        "handler": "replace"
+      },
+      {
+        "method": "POST",
         "path": "/projects/:id/format",
         "handler": "format"
       },

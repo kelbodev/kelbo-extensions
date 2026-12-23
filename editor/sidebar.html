@@ -14,6 +14,10 @@
 </div>
 <form class="ed-search" data-role="search" hidden>
   <input class="form-input" name="q" type="search" spellcheck="false" autocomplete="off" data-i18n-placeholder="search.placeholder" data-i18n-aria-label="search.placeholder">
+  <div class="ed-replace-row">
+    <input class="form-input" name="r" type="text" spellcheck="false" autocomplete="off" data-i18n-placeholder="replace.placeholder" data-i18n-aria-label="replace.placeholder">
+    <button type="button" class="ed-opt" data-action="replace-all" data-i18n-title="replace.all" data-i18n-aria-label="replace.all" disabled><i data-icon="replace-all"></i></button>
+  </div>
   <div class="ed-search-opts">
     <button type="button" class="ed-opt" data-opt="matchCase" aria-pressed="false" data-i18n-title="find.matchCase" data-i18n-aria-label="find.matchCase"><i data-icon="case-sensitive"></i></button>
     <button type="button" class="ed-opt" data-opt="word" aria-pressed="false" data-i18n-title="find.word" data-i18n-aria-label="find.word"><i data-icon="whole-word"></i></button>

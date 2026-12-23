@@ -236,6 +236,7 @@ export default {
       rename: body => guarded(() => ctx.api.post(`/projects/${encodeURIComponent(projectId)}/rename`, body), true),
       remove: file => guarded(() => ctx.api.del(`/projects/${encodeURIComponent(projectId)}/entries?path=${encodeURIComponent(file)}`), true),
       files: () => guarded(() => ctx.api.get(`/projects/${encodeURIComponent(projectId)}/files`), true),
+      replace: body => guarded(() => ctx.api.post(`/projects/${encodeURIComponent(projectId)}/replace`, body)),
       search: body => guarded(() => ctx.api.post(`/projects/${encodeURIComponent(projectId)}/search`, body), true),
       format: body => guarded(() => ctx.api.post(`/projects/${encodeURIComponent(projectId)}/format`, body), true),
       lint: body => guarded(() => ctx.api.post(`/projects/${encodeURIComponent(projectId)}/lint`, body), false),
@@ -3065,7 +3066,36 @@ export default {
 
     // ---- cerca nel progetto (sidebar) ----
 
-    const searchState = { open: false, regex: false, matchCase: false, word: false, results: null, running: false };
+    const searchState = { open: false, regex: false, matchCase: false, word: false, results: null, running: false, query: null, skip: new Set() };
+    // stessa espressione del backend (replace.js) e testo sostitutivo con $1, $<nome>, $&, $$
+    const buildQuery = ({ q, regex, matchCase, word }) => {
+      let source = regex ? q : q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      if (word) source = `\\b(?:${source})\\b`;
+      return { source, flags: `g${matchCase ? '' : 'i'}` };
+    };
+    const expandReplace = (template, m) => template.replace(/\$(\$|&|`|'|<([^>]*)>|\d{1,2})/g, (all, k, name) => {
+      if (k === '$') return '$';
+      if (k === '&') return m[0];
+      if (k === '`') return m.input.slice(0, m.index);
+      if (k === "'") return m.input.slice(m.index + m[0].length);
+      if (name !== undefined) return m.groups && name in m.groups ? m.groups[name] ?? '' : all;
+      if (k.length === 2 && Number(k) < m.length && Number(k) > 0) return m[Number(k)] ?? '';
+      const n = Number(k[0]);
+      return n > 0 && n < m.length ? (m[n] ?? '') + k.slice(1) : all;
+    });
+    const replaceValue = () => searchForm.r.value;
+    const replacing = () => replaceValue() !== '' || searchForm.r === document.activeElement;
+    // anteprima del testo sostitutivo di un risultato (sul pezzo di riga che si ha)
+    function previewOf(h) {
+      const qy = searchState.query;
+      if (!qy) return null;
+      try {
+        const re = new RegExp(qy.source, qy.flags.replace('g', '') + 'y');
+        re.lastIndex = h.offset;
+        const m = re.exec(h.text);
+        return m ? expandReplace(replaceValue(), m) : null;
+      } catch { return null; }
+    }
     const searchForm = $(ctx.sidebar, 'search');
     function toggleSearch(force) {
       searchState.open = force ?? !searchState.open;
@@ -3099,7 +3129,13 @@ export default {
       searchState.running = true;
       searchState.results = { loading: true };
       renderResults();
-      try { searchState.results = await api.search({ q, regex: searchState.regex, matchCase: searchState.matchCase, word: searchState.word }); }
+      const opts = { q, regex: searchState.regex, matchCase: searchState.matchCase, word: searchState.word };
+      searchState.skip = new Set();
+      try {
+        const res = await api.search(opts);
+        searchState.query = { ...opts, ...buildQuery(opts) };
+        searchState.results = withOpenTabs(res, searchState.query);
+      }
       catch (err) { searchState.results = err.vault ? null : { error: err.message }; }
       searchState.running = false;
       renderResults();
@@ -3113,15 +3149,106 @@ export default {
       const byFile = new Map();
       r.results.forEach((h, i) => { if (!byFile.has(h.path)) byFile.set(h.path, []); byFile.get(h.path).push(i); });
       const notes = [r.truncated && t('search.truncated', { count: fmt.number(r.results.length) }), r.timedOut && t('search.timedOut')].filter(Boolean);
+      const rep = replacing() && searchState.query && searchState.query.q === searchForm.q.value;
       const hit = i => {
         const h = r.results[i];
-        return `<button type="button" class="ed-hit" data-hit="${i}" title="${esc(`${h.path}:${h.line}:${h.column}`)}"><span class="ed-hit-line">${fmt.number(h.line)}</span><span class="ed-hit-text">${h.offset > 6 ? '…' : ''}${esc(h.text.slice(Math.max(0, h.offset - 6), h.offset).trimStart())}<mark>${esc(h.text.slice(h.offset, h.offset + h.length))}</mark>${esc(h.text.slice(h.offset + h.length))}</span></button>`;
+        const skipped = searchState.skip.has(i);
+        const after = rep ? previewOf(h) : null;
+        const match = esc(h.text.slice(h.offset, h.offset + h.length));
+        return `<div class="ed-hit-row ${skipped ? 'ed-hit-skipped' : ''}"><button type="button" class="ed-hit" data-hit="${i}" title="${esc(`${h.path}:${h.line}:${h.column}`)}"><span class="ed-hit-line">${fmt.number(h.line)}</span><span class="ed-hit-text">${h.offset > 6 ? '…' : ''}${esc(h.text.slice(Math.max(0, h.offset - 6), h.offset).trimStart())}${after !== null && !skipped ? `<del>${match}</del><ins>${esc(after)}</ins>` : `<mark>${match}</mark>`}${esc(h.text.slice(h.offset + h.length))}</span></button>${rep ? `<button type="button" class="ed-hit-skip" data-skip="${i}" title="${esc(t(skipped ? 'replace.include' : 'replace.skip'))}" aria-label="${esc(t(skipped ? 'replace.include' : 'replace.skip'))}">${icon(skipped ? 'undo-2' : 'x')}</button>` : ''}</div>`;
       };
+      const active = r.results.length - [...searchState.skip].filter(i => i < r.results.length).length;
       el.innerHTML = `<div class="ed-results-sum">${esc(r.results.length ? t('search.summary', { count: r.results.length, files: fmt.number(byFile.size) }) : t('search.none'))}</div>
         ${notes.map(n => `<div class="ed-tree-msg">${esc(n)}</div>`).join('')}
-        ${[...byFile].map(([file, idx]) => `<div class="ed-res-file" title="${esc(file)}">${icon('file')}<span class="ed-res-name">${esc(baseName(file))}</span><span class="ed-res-dir">${esc(parentOf(file))}</span><span class="ed-res-count">${fmt.number(idx.length)}</span></div>${idx.map(hit).join('')}`).join('')}`;
+        ${[...byFile].map(([file, idx]) => `<div class="ed-res-file" title="${esc(file)}">${icon('file')}<span class="ed-res-name">${esc(baseName(file))}</span><span class="ed-res-dir">${esc(parentOf(file))}</span><span class="ed-res-count">${fmt.number(idx.length)}</span>${rep ? `<button type="button" class="ed-res-replace" data-replace-file="${esc(file)}" title="${esc(t('replace.file'))}" aria-label="${esc(t('replace.file'))}">${icon('replace')}</button>` : ''}</div>${idx.map(hit).join('')}`).join('')}`;
+      const all = searchForm.querySelector('[data-action="replace-all"]');
+      all.disabled = !(rep && active > 0 && !r.truncated);
+      all.title = r.truncated ? t('replace.truncated') : t('replace.all');
     }
+    // schede con modifiche non salvate: i loro risultati dal testo dell'editor, non dal disco (la
+    // sostituzione lavora su quel testo)
+    function withOpenTabs(res, qy) {
+      const open = tabs.filter(tb => tb.kind === 'text' && dirty(tb));
+      if (!open.length || !res?.results) return res;
+      const paths = new Set(open.map(tb => tb.path));
+      const results = res.results.filter(h => !paths.has(h.path));
+      let re;
+      try { re = new RegExp(qy.source, qy.flags); } catch { return res; }
+      for (const tb of open) {
+        const doc = stateOf(tb)?.doc;
+        if (!doc) continue;
+        for (let n = 1; n <= doc.lines && results.length < 5000; n++) {
+          const text = doc.line(n).text;
+          re.lastIndex = 0;
+          let m;
+          while ((m = re.exec(text))) {
+            if (m[0] === '') { re.lastIndex++; continue; }
+            const start = Math.max(0, m.index - 60);
+            results.push({ path: tb.path, line: n, column: m.index + 1, length: m[0].length, text: text.slice(start, start + 240), offset: m.index - start });
+          }
+        }
+      }
+      results.sort((a, b) => a.path.localeCompare(b.path, undefined, { numeric: true, sensitivity: 'base' }) || a.line - b.line || a.column - b.column);
+      return { ...res, results };
+    }
+    // sostituzione: nei file aperti nelle schede (restano da salvare, come la rinomina), sul disco gli altri
+    async function replaceIn(files) {
+      const r = searchState.results, qy = searchState.query;
+      if (!r?.results || !qy || searchState.running) return;
+      const template = replaceValue();
+      const picked = r.results.map((h, i) => ({ h, i })).filter(({ h, i }) => files.includes(h.path) && !searchState.skip.has(i));
+      if (!picked.length) return;
+      const nFiles = new Set(picked.map(x => x.h.path)).size;
+      const ok = await askChoice(t('replace.confirmTitle'), t('replace.confirm', { count: picked.length, files: fmt.number(nFiles), text: template }), [{ id: 'go', label: t('replace.go'), cls: 'btn-primary', icon: 'replace-all' }]);
+      if (ok !== 'go') return;
+      const skipOf = file => r.results.map((h, i) => ({ h, i })).filter(({ h, i }) => h.path === file && searchState.skip.has(i)).map(({ h }) => [h.line, h.column]);
+      const disk = [];
+      let done = 0;
+      for (const file of new Set(picked.map(x => x.h.path))) {
+        const tb = tabs.find(x => x.path === file && x.kind === 'text');
+        if (!tb) { disk.push({ path: file, skip: skipOf(file) }); continue; }
+        if (!tb.writable) continue;
+        // nella scheda: le stesse corrispondenze, riga per riga, tranne quelle escluse
+        const st = stateOf(tb);
+        const skip = new Set(skipOf(file).map(([l, c]) => `${l}:${c}`));
+        const re = new RegExp(qy.source, qy.flags);
+        const changes = [];
+        for (let n = 1; n <= st.doc.lines; n++) {
+          const line = st.doc.line(n);
+          re.lastIndex = 0;
+          let m;
+          while ((m = re.exec(line.text))) {
+            if (m[0] === '') { re.lastIndex++; continue; }
+            if (skip.has(`${n}:${m.index + 1}`)) continue;
+            changes.push({ from: line.from + m.index, to: line.from + m.index + m[0].length, insert: expandReplace(template, m) });
+          }
+        }
+        if (!changes.length) continue;
+        done += changes.length;
+        if (editor?.tab === tb) editor.view.dispatch({ changes, userEvent: 'input.replace' });
+        else { tb.state = st.update({ changes, userEvent: 'input.replace' }).state; tb.wasDirty = !tb.state.doc.eq(tb.savedDoc); if (tb.lsp) lspSync(tb); }
+      }
+      let errors = [];
+      if (disk.length) {
+        try {
+          const res = await api.replace({ q: qy.q, regex: qy.regex, matchCase: qy.matchCase, word: qy.word, replace: template, files: disk });
+          done += res.replaced; errors = res.errors;
+        } catch (e) { if (!e.vault) toast(e.message, 'error'); }
+      }
+      renderTabs(); renderTree(); loadGit();
+      toast(t('replace.done', { count: done }), errors.length ? 'warning' : 'success');
+      if (errors.length) toast(t('replace.errors', { files: errors.map(x => x.path).join(', ') }), 'error');
+      searchForm.requestSubmit();
+    }
+    searchForm.r.addEventListener('input', () => renderResults());
+    searchForm.r.addEventListener('focus', () => renderResults());
+    searchForm.r.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); if (searchState.query?.q !== searchForm.q.value) searchForm.requestSubmit(); else replaceIn([...new Set(searchState.results?.results?.map(h => h.path) || [])]); } });
+    searchForm.querySelector('[data-action="replace-all"]').addEventListener('click', () => replaceIn([...new Set(searchState.results?.results?.map(h => h.path) || [])]));
     $(ctx.sidebar, 'results').addEventListener('click', e => {
+      const sk = e.target.closest('[data-skip]');
+      if (sk) { const i = Number(sk.dataset.skip); if (searchState.skip.has(i)) searchState.skip.delete(i); else searchState.skip.add(i); renderResults(); return; }
+      const rf = e.target.closest('[data-replace-file]');
+      if (rf) { replaceIn([rf.dataset.replaceFile]); return; }
       const b = e.target.closest('[data-hit]');
       const h = b && searchState.results?.results?.[Number(b.dataset.hit)];
       if (!h) return;

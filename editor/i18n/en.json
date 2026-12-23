@@ -346,5 +346,24 @@
   "fix.none": "No fix or action available here",
   "fix.unsupported": "This action creates, renames or deletes files: not supported yet",
   "menu.quickFix": "Quick fixes and actions…",
-  "keys.quickFix": "Quick fixes and code actions"
+  "keys.quickFix": "Quick fixes and code actions",
+  "errors.bad_replace": "Invalid replacement text",
+  "errors.bad_files": "Invalid list of files to change",
+  "replace.placeholder": "Replace with",
+  "replace.all": "Replace all",
+  "replace.file": "Replace in this file",
+  "replace.skip": "Leave out of the replacement",
+  "replace.include": "Include again",
+  "replace.truncated": "Too many results to replace them all: narrow the search",
+  "replace.confirmTitle": "Replace in the project",
+  "replace.confirm": {
+    "one": "Replace 1 occurrence in {files} files with “{text}”? Files open in tabs are left to save, the others are saved now.",
+    "other": "Replace {count} occurrences in {files} files with “{text}”? Files open in tabs are left to save, the others are saved now."
+  },
+  "replace.go": "Replace",
+  "replace.done": {
+    "one": "1 replacement made",
+    "other": "{count} replacements made"
+  },
+  "replace.errors": "Not changed: {files}"
 }

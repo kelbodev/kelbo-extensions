@@ -397,3 +397,30 @@ test('linguaggio dal nome del file e rientro del file', async () => {
   assert.equal(indentUnit('a\n\tb\n\t\tc\n'), '\t');
   assert.equal(indentUnit('nessun rientro'), '  ');
 });
+
+test('sostituisci nel progetto: gruppi, esclusioni, a capo del file, percorsi fuori dal progetto', async () => {
+  const at = (...p) => path.join(dir, ...p);
+  fs.mkdirSync(at('rep'), { recursive: true });
+  fs.writeFileSync(at('rep', 'a.js'), 'const userName = 1;\r\nlet userName2 = userName;\r\n');
+  fs.writeFileSync(at('rep', 'b.js'), 'userName();\n');
+  try {
+    const q = { q: 'user(Name)', regex: true, matchCase: true, word: false };
+    const found = await api('POST', '/projects/app/search', q);
+    const hits = found.json.results.filter(h => h.path.startsWith('rep/'));
+    assert.equal(hits.length, 4);
+    // la seconda di a.js (riga 2, colonna 5) resta com'è
+    const r = await api('POST', '/projects/app/replace', { ...q, replace: 'account$1', files: [{ path: 'rep/a.js', skip: [[2, 5]] }, { path: 'rep/b.js' }] });
+    assert.equal(r.status, 200, r.text);
+    assert.equal(r.json.replaced, 3);
+    assert.deepEqual(r.json.files.map(f => [f.path, f.count]), [['rep/a.js', 2], ['rep/b.js', 1]]);
+    assert.equal(fs.readFileSync(at('rep', 'a.js'), 'utf8'), 'const accountName = 1;\r\nlet userName2 = accountName;\r\n');
+    assert.equal(fs.readFileSync(at('rep', 'b.js'), 'utf8'), 'accountName();\n');
+    // fuori dal progetto: errore per quel file, gli altri vanno avanti
+    const bad = await api('POST', '/projects/app/replace', { ...q, q: 'account', regex: false, replace: 'x', files: [{ path: '../fuori.js' }, { path: 'rep/b.js' }] });
+    assert.equal(bad.status, 200);
+    assert.equal(bad.json.errors[0].path, '../fuori.js');
+    assert.equal(fs.readFileSync(at('rep', 'b.js'), 'utf8'), 'xName();\n');
+    assert.equal((await api('POST', '/projects/app/replace', { ...q, replace: 'x', files: [] })).status, 400);
+    assert.equal((await api('POST', '/projects/app/replace', { ...q, regex: true, q: '(', replace: 'x', files: [{ path: 'rep/b.js' }] })).status, 400);
+  } finally { fs.rmSync(at('rep'), { recursive: true, force: true }); }
+});

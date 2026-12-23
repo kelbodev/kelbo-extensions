@@ -346,5 +346,24 @@
   "fix.none": "Nessuna correzione o azione disponibile qui",
   "fix.unsupported": "Questa azione crea, rinomina o elimina file: non è ancora supportata",
   "menu.quickFix": "Correzioni rapide e azioni…",
-  "keys.quickFix": "Correzioni rapide e azioni sul codice"
+  "keys.quickFix": "Correzioni rapide e azioni sul codice",
+  "errors.bad_replace": "Testo sostitutivo non valido",
+  "errors.bad_files": "Elenco dei file da modificare non valido",
+  "replace.placeholder": "Sostituisci con",
+  "replace.all": "Sostituisci tutto",
+  "replace.file": "Sostituisci in questo file",
+  "replace.skip": "Escludi dalla sostituzione",
+  "replace.include": "Includi di nuovo",
+  "replace.truncated": "Troppi risultati per sostituire tutto: restringi la ricerca",
+  "replace.confirmTitle": "Sostituisci nel progetto",
+  "replace.confirm": {
+    "one": "Sostituire 1 occorrenza in {files} file con «{text}»? I file aperti nelle schede restano da salvare, gli altri vengono salvati subito.",
+    "other": "Sostituire {count} occorrenze in {files} file con «{text}»? I file aperti nelle schede restano da salvare, gli altri vengono salvati subito."
+  },
+  "replace.go": "Sostituisci",
+  "replace.done": {
+    "one": "1 sostituzione fatta",
+    "other": "{count} sostituzioni fatte"
+  },
+  "replace.errors": "Non modificati: {files}"
 }

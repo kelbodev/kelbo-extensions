@@ -4,6 +4,7 @@
 // l'apertura non viene sovrascritto senza conferma. .git non si tocca.
 const fs = require('fs');
 const path = require('path');
+const { buildQuery, replaceText } = require('./replace');
 const { discoverPhpRoutes } = require('./routes');
 const os = require('os');
 const { execFile, spawn } = require('child_process');
@@ -294,9 +295,7 @@ module.exports = function createEditor(ctx) {
     const { root } = resolve(p, '');
     const { q, regex, matchCase, word } = req.body || {};
     if (typeof q !== 'string' || !q || q.length > 500) throw ctx.error(400, 'bad_query');
-    let source = regex ? q : q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    if (word) source = `\\b(?:${source})\\b`;
-    const flags = `g${matchCase ? '' : 'i'}`;
+    const { source, flags } = buildQuery({ q, regex, matchCase, word });
     try { new RegExp(source, flags); } catch (e) { throw ctx.error(400, 'bad_regex', { error: e.message }); }
     const { files: list } = await listFiles(root);
     const results = [];
@@ -309,6 +308,42 @@ module.exports = function createEditor(ctx) {
       w.on('exit', () => { clearTimeout(timer); done(); });
     });
     res.json({ results: results.slice(0, SEARCH_MAX), files: searched, truncated: results.length > SEARCH_MAX, timedOut });
+  }
+
+  // POST { q, regex, matchCase, word, replace, files: [{ path, skip?: [[riga, colonna]] }] }: sostituisce
+  // nei file (sul disco, scritti sul posto) le corrispondenze della ricerca, tranne quelle in skip.
+  // { files: [{ path, count, size, mtime }], replaced, errors: [{ path, error }] }
+  async function replace(req, res) {
+    const p = project(req.params.id);
+    const { q, regex, matchCase, word, replace: template, files: list } = req.body || {};
+    if (typeof q !== 'string' || !q || q.length > 500) throw ctx.error(400, 'bad_query');
+    if (typeof template !== 'string' || template.length > 10000) throw ctx.error(400, 'bad_replace');
+    if (!Array.isArray(list) || !list.length || list.length > 5000) throw ctx.error(400, 'bad_files');
+    const { source, flags } = buildQuery({ q, regex, matchCase, word });
+    let re;
+    try { re = new RegExp(source, flags); } catch (e) { throw ctx.error(400, 'bad_regex', { error: e.message }); }
+    const done = [], errors = [];
+    let replaced = 0;
+    const started = Date.now();
+    for (const f of list) {
+      let r;
+      try { r = resolve(p, f?.path); } catch (e) { errors.push({ path: String(f?.path).slice(0, 300), error: e.message }); continue; }
+      try {
+        if (Date.now() - started > SEARCH_TIMEOUT) throw new Error('timeout');
+        const stat = fs.statSync(r.real);
+        if (!stat.isFile() || stat.size > MAX_FILE) throw new Error('not a text file');
+        const buf = fs.readFileSync(r.real);
+        if (buf.subarray(0, 8000).includes(0)) throw new Error('binary');
+        const skip = new Set((Array.isArray(f.skip) ? f.skip : []).slice(0, 10000).filter(x => Array.isArray(x) && Number.isInteger(x[0]) && Number.isInteger(x[1])).map(([l, c]) => `${l}:${c}`));
+        const out = replaceText(buf.toString('utf8'), re, template, skip);
+        if (!out.count) continue;
+        fs.writeFileSync(r.real, out.text, 'utf8');
+        const after = fs.statSync(r.real);
+        done.push({ path: r.rel, count: out.count, size: after.size, mtime: after.mtimeMs });
+        replaced += out.count;
+      } catch (e) { errors.push({ path: r.rel, error: e.code || e.message }); }
+    }
+    res.json({ files: done, replaced, errors });
   }
 
   // Percorso scritto in un'uscita (src/app.ts, /home/x/a.js, ~/p/b.ts, C:\x\c.cs) → progetto e
@@ -454,5 +489,5 @@ module.exports = function createEditor(ctx) {
   lsp = createLsp(ctx, { project, resolve, maxFile: MAX_FILE });
   const lspHandlers = Object.fromEntries(Object.entries(lsp.handlers).map(([k, fn]) => [k, locked(fn)]));
 
-  return { handlers: { tree: locked(tree), readFile: locked(readFile), writeFile: locked(writeFile), create: locked(create), rename: locked(rename), remove: locked(remove), gitStatus: locked(gitStatus), headFile: locked(headFile), phpRoutes: locked(phpRoutes), files: locked(files), search: locked(search), locate: locked(locate), format: locked(format), lint: locked(lint), codemirror, ...lspHandlers }, shutdown: () => lsp.shutdown() };
+  return { handlers: { tree: locked(tree), readFile: locked(readFile), writeFile: locked(writeFile), create: locked(create), rename: locked(rename), remove: locked(remove), gitStatus: locked(gitStatus), headFile: locked(headFile), phpRoutes: locked(phpRoutes), files: locked(files), search: locked(search), replace: locked(replace), locate: locked(locate), format: locked(format), lint: locked(lint), codemirror, ...lspHandlers }, shutdown: () => lsp.shutdown() };
 };

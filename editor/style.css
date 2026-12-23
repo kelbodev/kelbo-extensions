@@ -238,3 +238,15 @@
 .ed .ed-parts .ed-part + .ed-part{border-inline-start:1px solid var(--border)}
 .ed .ed-parts .ed-part.active{background:var(--ext-color);color:#fff}
 .ed .ed-part-inline svg{width:11px;height:11px;opacity:.7}
+/* sostituisci nel progetto */
+.ed-replace-row{display:flex;gap:4px;align-items:center}
+.ed-replace-row .form-input{flex:1;min-width:0}
+.ed-hit-row{display:flex;align-items:stretch}
+.ed-hit-row .ed-hit{flex:1;min-width:0}
+.ed-hit-skip,.ed-res-replace{background:none;border:none;color:var(--muted);cursor:pointer;padding:0 6px;display:flex;align-items:center;opacity:0;border-radius:4px}
+.ed-hit-row:hover .ed-hit-skip,.ed-res-file:hover .ed-res-replace,.ed-hit-skipped .ed-hit-skip{opacity:1}
+.ed-hit-skip:hover,.ed-res-replace:hover{color:var(--text);background:var(--surface2)}
+.ed-hit-skip svg,.ed-res-replace svg{width:13px;height:13px}
+.ed-hit-text del{background:color-mix(in srgb,#ef4444 25%,transparent);text-decoration:line-through;color:inherit}
+.ed-hit-text ins{background:color-mix(in srgb,#22c55e 25%,transparent);text-decoration:none;color:inherit}
+.ed-hit-skipped .ed-hit{opacity:.45}
