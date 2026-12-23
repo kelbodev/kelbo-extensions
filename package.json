@@ -15,7 +15,8 @@
   "scripts": {
     "test": "node --test",
     "catalog": "node scripts/catalog.js",
-    "release": "node scripts/release.js"
+    "release": "node scripts/release.js",
+    "vendor:codemirror": "node scripts/codemirror/build.js"
   },
   "engines": {
     "node": ">=18"

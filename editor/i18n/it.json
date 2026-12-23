@@ -38,7 +38,6 @@
   },
   "editor.position": "Riga {line}, colonna {column}",
   "editor.plain": "Testo",
-  "editor.noHighlight": "file grande: senza colori",
   "editor.confirmClose": "{file} ha modifiche non salvate.",
   "editor.confirmLeave": {
     "one": "C'è un file con modifiche non salvate in questo progetto:",
@@ -161,5 +160,40 @@
   "errors.bad_regex": "Espressione regolare non valida: {error}",
   "errors.not_located": "{path} non è un file di un progetto",
   "errors.no_prettier": "Prettier non è installato nel progetto (node_modules/prettier)",
-  "errors.format_failed": "Prettier non ha formattato il file: {error}"
+  "errors.format_failed": "Prettier non ha formattato il file: {error}",
+  "editor.cmFailed": "L'editor non si è caricato: ricarica la pagina",
+  "editor.cursors": {
+    "one": "{count} cursore",
+    "other": "{count} cursori"
+  },
+  "find.total": {
+    "one": "{count} risultato",
+    "other": "{count} risultati"
+  },
+  "keys.addCursor": "Aggiungi un cursore",
+  "keys.rectSelect": "Selezione rettangolare",
+  "keys.complete": "Suggerimenti di completamento",
+  "keys.fold": "Ripiega o apri il blocco",
+  "keys.problems": "Problemi di ESLint: elenco, prossimo",
+  "keys.undo": "Annulla, ripeti (per scheda)",
+  "lint.title": "Problemi trovati da ESLint {version} con la configurazione del progetto",
+  "lint.count": {
+    "one": "{count} problema",
+    "other": "{count} problemi"
+  },
+  "lint.error": "ESLint: errore",
+  "lint.failed": "ESLint non ha controllato il file: {error}",
+  "cm.foldLine": "Ripiega la riga",
+  "cm.unfoldLine": "Apri la riga",
+  "cm.foldedLines": "Righe ripiegate",
+  "cm.unfoldedLines": "Righe aperte",
+  "cm.foldedCode": "codice ripiegato",
+  "cm.unfold": "apri",
+  "cm.completions": "Completamenti",
+  "cm.diagnostics": "Problemi",
+  "cm.noDiagnostics": "Nessun problema",
+  "cm.close": "chiudi",
+  "cm.controlCharacter": "Carattere di controllo",
+  "cm.selectionDeleted": "Selezione eliminata",
+  "errors.no_eslint": "ESLint non è installato nel progetto (node_modules/eslint) o non controlla questo tipo di file"
 }

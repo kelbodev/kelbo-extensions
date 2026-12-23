@@ -121,7 +121,7 @@ test('salvataggio: sul posto, conflitto se cambiato sul disco, solo file esisten
   assert.equal((await api('PUT', '/projects/app/file', { path: 'README.md', content: 5 })).status, 400);
 });
 
-test('master password bloccata: niente cartelle, file né git; highlight.js sì', async () => {
+test('master password bloccata: niente cartelle, file né git; CodeMirror sì', async () => {
   const l = await srv.request('POST', '/api/core/vault/lock', { body: {} });
   assert.equal(l.json?.state, 'locked', l.text);
   try {
@@ -129,7 +129,7 @@ test('master password bloccata: niente cartelle, file né git; highlight.js sì'
       assert.equal(r.status, 423);
       assert.equal(r.json.code, 'core.vault_locked');
     }
-    assert.equal((await api('GET', '/vendor/highlight.js')).status, 200);
+    assert.equal((await api('GET', '/vendor/codemirror.js')).status, 200);
   } finally {
     const u = await srv.request('POST', '/api/core/vault/unlock', { body: { password: 'master-password-ed' } });
     assert.equal(u.status, 200, u.text);
@@ -298,58 +298,70 @@ test('il file com\'è nell\'ultimo commit, per le righe cambiate', async () => {
   assert.match(r.json.head, /^[0-9a-f]{40}$/);
 });
 
-test('highlight.js servito dal backend', async () => {
-  const r = await api('GET', '/vendor/highlight.js');
+test('CodeMirror servito dal backend, con i linguaggi dell\'editor', async () => {
+  const r = await api('GET', '/vendor/codemirror.js');
   assert.equal(r.status, 200);
   assert.match(r.headers['content-type'], /javascript/);
-  assert.match(r.text, /Highlight\.js v11/);
+  assert.match(r.text, /^\/\*! CodeMirror 6 \(MIT/);
+  const cm = await import(`data:text/javascript;base64,${Buffer.from(r.text).toString('base64')}`);
+  for (const lang of ['typescript', 'html', 'scss', 'php', 'json', 'yaml', 'bash']) assert.equal(typeof cm.languages[lang], 'function', lang);
+  const state = cm.EditorState.create({ doc: 'const a = 1;', extensions: [cm.languages.typescript()] });
+  assert.equal(state.doc.lines, 1);
 });
 
-test('cerca nel file, apertura rapida, commenti, parentesi', async () => {
+test('ESLint del progetto: problemi sul testo dell\'editor', async () => {
+  const at = (...p) => path.join(dir, ...p);
+  let r = await read('src/app.ts');
+  assert.equal(r.json.linter, false);
+  assert.equal((await api('POST', '/projects/app/lint', { path: 'src/app.ts', content: 'x' })).status, 404);
+  // un finto eslint: un problema per ogni "var", errore di configurazione per i file con "boom"
+  fs.mkdirSync(at('node_modules', 'eslint', 'bin'), { recursive: true });
+  fs.writeFileSync(at('node_modules', 'eslint', 'package.json'), JSON.stringify({ name: 'eslint', version: '9.1.0', bin: { eslint: './bin/eslint.js' } }));
+  fs.writeFileSync(at('node_modules', 'eslint', 'bin', 'eslint.js'), `let s = ''; process.stdin.on('data', d => s += d).on('end', () => {
+    const file = process.argv[process.argv.indexOf('--stdin-filename') + 1];
+    if (s.includes('boom')) { process.stderr.write('Oops! Something went wrong: no config'); process.exit(2); }
+    if (!process.argv.includes('--stdin') || !process.argv.includes('json')) process.exit(3);
+    const messages = [];
+    s.split('\\n').forEach((l, i) => { const c = l.indexOf('var '); if (c >= 0) messages.push({ ruleId: 'no-var', severity: 2, message: 'Unexpected var', line: i + 1, column: c + 1, endLine: i + 1, endColumn: c + 4 }); });
+    if (s.includes('TODO')) messages.push({ ruleId: null, severity: 1, message: 'warn ' + process.cwd(), line: 1, column: 1 });
+    process.stdout.write(JSON.stringify([{ filePath: file, messages }]));
+    process.exit(messages.some(m => m.severity === 2) ? 1 : 0);
+  });`);
+  try {
+    r = await read('src/app.ts');
+    assert.equal(r.json.linter, true);
+    assert.equal((await read('README.md')).json.linter, false); // non è un file da ESLint
+    r = await api('POST', '/projects/app/lint', { path: 'src/app.ts', content: 'let a;\n  var b = 1;\n' });
+    assert.equal(r.status, 200, r.text);
+    assert.deepEqual(r.json, { eslint: '9.1.0', diagnostics: [{ line: 2, column: 3, endLine: 2, endColumn: 6, severity: 'error', message: 'Unexpected var', rule: 'no-var' }] });
+    r = await api('POST', '/projects/app/lint', { path: 'src/app.ts', content: '// TODO\n' });
+    assert.equal(r.json.diagnostics[0].severity, 'warning');
+    assert.equal(r.json.diagnostics[0].message, `warn ${fs.realpathSync(dir)}`); // dalla cartella con node_modules
+    r = await api('POST', '/projects/app/lint', { path: 'src/app.ts', content: 'boom' });
+    assert.equal(r.status, 200);
+    assert.deepEqual(r.json.diagnostics, []);
+    assert.match(r.json.error, /no config/);
+    assert.equal((await api('POST', '/projects/app/lint', { path: '../x.js', content: '' })).status, 400);
+    assert.equal((await api('POST', '/projects/app/lint', { path: 'src/app.ts' })).status, 400);
+    assert.equal(fs.readFileSync(at('src', 'app.ts'), 'utf8'), 'const a: number = 1;\n'); // non salva
+  } finally {
+    fs.rmSync(at('node_modules'), { recursive: true });
+  }
+});
+
+test('apertura rapida, modifica minima, problemi nel documento, diff per righe', async () => {
   const m = await import(pathToFileURL(path.join(EXT, 'view.js')).href);
-  assert.deepEqual(m.findMatches('Foo foo food', 'foo').matches, [[0, 3], [4, 7], [8, 11]]);
-  assert.deepEqual(m.findMatches('Foo foo food', 'foo', { word: true, matchCase: true }).matches, [[4, 7]]);
-  assert.deepEqual(m.findMatches('a.b axb', 'a.b').matches, [[0, 3]]);
-  assert.deepEqual(m.findMatches('a.b axb', 'a.b', { regex: true }).matches, [[0, 3], [4, 7]]);
-  assert.ok(m.findMatches('x', '(', { regex: true }).error);
-  assert.equal(m.replacement('v20', 'v(\\d+)', 'w$1', { regex: true }), 'w20');
-  assert.equal(m.replacement('v20', 'v(\\d+)', 'w$1', {}), 'w$1');
   const best = q => ['src/app/other/apple-composer.md', 'src/app/app.component.ts', 'README.md'].map(f => [f, m.fuzzyScore(q, f)]).filter(x => x[1]).sort((a, b) => b[1].score - a[1].score)[0]?.[0];
   assert.equal(best('appcomp'), 'src/app/app.component.ts');
   assert.equal(best('readme'), 'README.md');
   assert.equal(m.fuzzyScore('zzz', 'a.ts'), null);
-  assert.deepEqual(m.toggleComment('a\n  b\n', 0, 4, 'javascript'), { from: 0, to: 5, text: '// a\n//   b' });
-  assert.deepEqual(m.toggleComment('  // a\n  // b', 0, 12, 'typescript'), { from: 0, to: 13, text: '  a\n  b' });
-  assert.equal(m.toggleComment('x: 1', 0, 0, 'yaml').text, '# x: 1');
-  assert.equal(m.toggleComment('<a/>', 0, 0, 'xml').text, '<!-- <a/> -->');
-  assert.equal(m.toggleComment('<!-- <a/> -->', 0, 0, 'xml').text, '<a/>');
-  assert.equal(m.toggleComment('x', 0, 0, null), null);
-  assert.equal(m.pairAction('(', 'f', ''), 'pair');
-  assert.equal(m.pairAction('(', 'f', 'x'), null);
-  assert.equal(m.pairAction(')', '(', ')'), 'skip');
-  assert.equal(m.pairAction("'", 'l', ' '), null); // apostrofo
-  assert.equal(m.pairAction('"', '= ', ''), 'pair');
-  assert.equal(m.pairAction('"', 'x', '"'), 'skip');
-});
-
-test('righe spostate, copiate, eliminate; parentesi; diff per righe', async () => {
-  const m = await import(pathToFileURL(path.join(EXT, 'view.js')).href);
-  const apply = (v, r) => v.slice(0, r.from) + r.text + v.slice(r.to);
-  const v = 'a\nbb\nccc';
-  assert.equal(apply(v, m.moveLines(v, 3, 3, -1)), 'bb\na\nccc');
-  assert.equal(apply(v, m.moveLines(v, 3, 3, 1)), 'a\nccc\nbb');
-  assert.equal(m.moveLines(v, 0, 0, -1), null);
-  assert.equal(apply(v, m.moveLines(v, 0, 5, 1)), 'ccc\na\nbb'); // selezione fino all'inizio di una riga
-  const d = m.duplicateLines(v, 3, 3, 1);
-  assert.equal(apply(v, d), 'a\nbb\nbb\nccc'); assert.deepEqual(d.sel, [6, 6]);
-  assert.equal(apply(v, m.deleteLines(v, 3, 3)), 'a\nccc');
-  assert.equal(apply(v, m.deleteLines(v, 6, 6)), 'a\nbb');
-  assert.deepEqual(m.nextOccurrence('foo bar foo', 1, 1), [0, 3]);
-  assert.deepEqual(m.nextOccurrence('foo bar foo', 0, 3), [8, 11]);
-  assert.equal(m.nextOccurrence('foo', 0, 3), null);
-  assert.deepEqual(m.matchBracket('f(a[b]c)', 1), [1, 7]);
-  assert.deepEqual(m.matchBracket('f(a[b]c)', 8), [1, 7]);
-  assert.equal(m.matchBracket('(()', 0), null);
+  assert.deepEqual(m.minimalChange('const a=1\nb', 'const a = 1;\nb'), { from: 7, to: 9, insert: ' = 1;' });
+  assert.deepEqual(m.minimalChange('x', 'x'), { from: 1, to: 1, insert: '' });
+  const cm = await import(pathToFileURL(path.join(EXT, 'vendor', 'codemirror.min.js')).href);
+  const doc = cm.EditorState.create({ doc: 'ab\n  var x\n' }).doc;
+  assert.deepEqual(m.diagnosticRange(doc, { line: 2, column: 3, endLine: 2, endColumn: 6 }), [5, 8]);
+  assert.deepEqual(m.diagnosticRange(doc, { line: 1, column: 1 }), [0, 1]); // senza fine: un carattere
+  assert.deepEqual(m.diagnosticRange(doc, { line: 9, column: 99 }), [11, 11]); // oltre la fine
   assert.deepEqual(m.lineDiff(['a', 'b', 'c'], ['a', 'c']), [{ type: 'gone', start: 1, count: 0, oldStart: 1, oldCount: 1 }]);
   assert.deepEqual(m.lineDiff(['a'], ['a', 'n']), [{ type: 'add', start: 1, count: 1, oldStart: 1, oldCount: 0 }]);
   assert.deepEqual(m.lineDiff('a b c d e'.split(' '), 'a x c d f g'.split(' ')).map(h => [h.type, h.start, h.count]), [['mod', 1, 1], ['mod', 4, 2]]);
@@ -359,12 +371,17 @@ test('righe spostate, copiate, eliminate; parentesi; diff per righe', async () =
 test('linguaggio dal nome del file e rientro del file', async () => {
   const { languageOf, indentUnit } = await import(pathToFileURL(path.join(EXT, 'view.js')).href);
   assert.equal(languageOf('src/app.component.ts'), 'typescript');
-  assert.equal(languageOf('a/b/index.html'), 'xml');
-  assert.equal(languageOf('Makefile'), 'makefile');
+  assert.equal(languageOf('a/b/index.html'), 'html');
+  assert.equal(languageOf('Dockerfile'), 'dockerfile');
+  assert.equal(languageOf('Makefile'), null);
   assert.equal(languageOf('.env.local'), 'ini');
   assert.equal(languageOf('composer.json'), 'json');
   assert.equal(languageOf('LICENSE'), null);
   assert.equal(languageOf('archive.tar.gz'), null);
+  // ogni linguaggio ha il suo modo in CodeMirror e un nome per la barra di stato
+  const { LANG_NAMES } = await import(pathToFileURL(path.join(EXT, 'view.js')).href);
+  const cm = await import(pathToFileURL(path.join(EXT, 'vendor', 'codemirror.min.js')).href);
+  for (const lang of Object.keys(LANG_NAMES)) { assert.equal(typeof cm.languages[lang], 'function', lang); assert.ok(cm.languages[lang](), lang); }
   assert.equal(indentUnit('a\n    b\n        c\n'), '    ');
   assert.equal(indentUnit('a\n\tb\n\t\tc\n'), '\t');
   assert.equal(indentUnit('nessun rientro'), '  ');

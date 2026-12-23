@@ -184,8 +184,8 @@
         "en": "Editor"
       },
       "description": {
-        "it": "Editor di testo per i file dei progetti: cartelle e file nella sidebar, più file aperti in schede, evidenziazione della sintassi (JavaScript, TypeScript, PHP, HTML, CSS, JSON, YAML, Markdown, SQL, shell e altri), numeri di riga, salvataggio con Ctrl/⌘+S e avviso se il file è cambiato sul disco",
-        "en": "Text editor for the files of the projects: folders and files in the sidebar, several open files in tabs, syntax highlighting (JavaScript, TypeScript, PHP, HTML, CSS, JSON, YAML, Markdown, SQL, shell and more), line numbers, saving with Ctrl/⌘+S and a warning when the file changed on disk"
+        "it": "Editor di testo per i file dei progetti: cartelle e file nella sidebar, più file aperti in schede, basato su CodeMirror 6: sintassi colorata (JavaScript, TypeScript, PHP, HTML, CSS, JSON, YAML, Markdown, SQL, shell e altri), cursori multipli, ripiegamento, completamento, annulla per scheda, problemi dell'ESLint del progetto, salvataggio con Ctrl/⌘+S e avviso se il file è cambiato sul disco",
+        "en": "Text editor for the files of the projects: folders and files in the sidebar, several open files in tabs, built on CodeMirror 6: syntax highlighting (JavaScript, TypeScript, PHP, HTML, CSS, JSON, YAML, Markdown, SQL, shell and more), multiple cursors, folding, completion, undo per tab, problems from the project's ESLint, saving with Ctrl/⌘+S and a warning when the file changed on disk"
       },
       "icon": "file-code",
       "version": "1.5.0",

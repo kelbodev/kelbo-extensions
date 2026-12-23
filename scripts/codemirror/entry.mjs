@@ -1,0 +1,83 @@
+// Quello che l'editor usa di CodeMirror 6, in un solo modulo ES (vedi build.js)
+export { EditorState, EditorSelection, Compartment, StateEffect, StateField, RangeSet, RangeSetBuilder, Prec, Annotation, Transaction } from '@codemirror/state';
+export { EditorView, keymap, lineNumbers, highlightActiveLine, highlightActiveLineGutter, drawSelection, dropCursor, rectangularSelection, crosshairCursor, highlightSpecialChars, gutter, GutterMarker, Decoration, ViewPlugin, WidgetType, scrollPastEnd } from '@codemirror/view';
+export { defaultKeymap, history, historyKeymap, indentWithTab, toggleComment, undo, redo, cursorMatchingBracket, selectAll, insertNewlineAndIndent, indentMore, indentLess } from '@codemirror/commands';
+export { syntaxHighlighting, HighlightStyle, indentOnInput, bracketMatching, foldGutter, foldKeymap, codeFolding, indentUnit, StreamLanguage, LanguageSupport, syntaxTree, getIndentUnit } from '@codemirror/language';
+export { search, SearchQuery, setSearchQuery, getSearchQuery, findNext, findPrevious, replaceNext, replaceAll, openSearchPanel, closeSearchPanel, searchPanelOpen, selectNextOccurrence, selectMatches, highlightSelectionMatches } from '@codemirror/search';
+export { autocompletion, completionKeymap, closeBrackets, closeBracketsKeymap, completeAnyWord, startCompletion, acceptCompletion } from '@codemirror/autocomplete';
+export { linter, lintGutter, setDiagnostics, lintKeymap, openLintPanel, closeLintPanel, forceLinting, diagnosticCount, nextDiagnostic } from '@codemirror/lint';
+export { tags } from '@lezer/highlight';
+
+import { javascript } from '@codemirror/lang-javascript';
+import { html } from '@codemirror/lang-html';
+import { css } from '@codemirror/lang-css';
+import { sass } from '@codemirror/lang-sass';
+import { less } from '@codemirror/lang-less';
+import { json } from '@codemirror/lang-json';
+import { php } from '@codemirror/lang-php';
+import { markdown } from '@codemirror/lang-markdown';
+import { yaml } from '@codemirror/lang-yaml';
+import { sql } from '@codemirror/lang-sql';
+import { python } from '@codemirror/lang-python';
+import { xml } from '@codemirror/lang-xml';
+import { java } from '@codemirror/lang-java';
+import { cpp } from '@codemirror/lang-cpp';
+import { go } from '@codemirror/lang-go';
+import { rust } from '@codemirror/lang-rust';
+import { StreamLanguage } from '@codemirror/language';
+import { shell } from '@codemirror/legacy-modes/mode/shell';
+import { properties } from '@codemirror/legacy-modes/mode/properties';
+import { toml } from '@codemirror/legacy-modes/mode/toml';
+import { dockerFile } from '@codemirror/legacy-modes/mode/dockerfile';
+import { diff } from '@codemirror/legacy-modes/mode/diff';
+import { ruby } from '@codemirror/legacy-modes/mode/ruby';
+import { lua } from '@codemirror/legacy-modes/mode/lua';
+import { perl } from '@codemirror/legacy-modes/mode/perl';
+import { r } from '@codemirror/legacy-modes/mode/r';
+import { swift } from '@codemirror/legacy-modes/mode/swift';
+import { kotlin, csharp, objectiveC, c } from '@codemirror/legacy-modes/mode/clike';
+import { powerShell } from '@codemirror/legacy-modes/mode/powershell';
+import { nginx } from '@codemirror/legacy-modes/mode/nginx';
+import { cmake } from '@codemirror/legacy-modes/mode/cmake';
+
+const legacy = mode => () => StreamLanguage.define(mode);
+// nome del linguaggio (quello che l'editor ricava dal nome del file) → supporto di CodeMirror
+export const languages = {
+  javascript: () => javascript({ jsx: true }),
+  typescript: () => javascript({ typescript: true, jsx: true }),
+  json: () => json(),
+  html: () => html(),
+  vue: () => html(),
+  xml: () => xml(),
+  css: () => css(),
+  scss: () => sass(),
+  sass: () => sass({ indented: true }),
+  less: () => less(),
+  php: () => php(),
+  markdown: () => markdown(),
+  yaml: () => yaml(),
+  sql: () => sql(),
+  python: () => python(),
+  java: () => java(),
+  c: () => cpp(),
+  cpp: () => cpp(),
+  go: () => go(),
+  rust: () => rust(),
+  bash: legacy(shell),
+  ini: legacy(properties),
+  toml: legacy(toml),
+  dockerfile: legacy(dockerFile),
+  diff: legacy(diff),
+  ruby: legacy(ruby),
+  lua: legacy(lua),
+  perl: legacy(perl),
+  r: legacy(r),
+  swift: legacy(swift),
+  kotlin: legacy(kotlin),
+  csharp: legacy(csharp),
+  objectivec: legacy(objectiveC),
+  clike: legacy(c),
+  powershell: legacy(powerShell),
+  nginx: legacy(nginx),
+  cmake: legacy(cmake),
+};

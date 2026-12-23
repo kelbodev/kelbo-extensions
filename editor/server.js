@@ -156,7 +156,7 @@ module.exports = function createEditor(ctx) {
     if (isBinary(buf)) return res.json({ ...info, binary: true });
     let writable = true;
     try { fs.accessSync(real, fs.constants.W_OK); } catch { writable = false; }
-    res.json({ ...info, content: buf.toString('utf8'), writable, formatter: !!findPrettier(path.dirname(real)) });
+    res.json({ ...info, content: buf.toString('utf8'), writable, formatter: !!findPrettier(path.dirname(real)), linter: !!findEslint(path.dirname(real), real) });
   }
 
   function writeFile(req, res) {
@@ -334,17 +334,39 @@ module.exports = function createEditor(ctx) {
   }
 
   // Prettier del progetto: node_modules/prettier dalla cartella del file in su (come npx)
-  function findPrettier(startDir) {
+  // pacchetto del progetto (Prettier, ESLint) nella node_modules più vicina, dalla cartella del file
+  // in su: { bin, version, dir } con dir la cartella che contiene node_modules
+  function findTool(startDir, name) {
     for (let dir = startDir; ; dir = path.dirname(dir)) {
-      const pkg = path.join(dir, 'node_modules', 'prettier', 'package.json');
+      const pkg = path.join(dir, 'node_modules', name, 'package.json');
       try {
         const j = JSON.parse(fs.readFileSync(pkg, 'utf8'));
-        const bin = typeof j.bin === 'string' ? j.bin : j.bin?.prettier;
-        if (bin) return { bin: path.join(path.dirname(pkg), bin), version: j.version };
+        const bin = typeof j.bin === 'string' ? j.bin : j.bin?.[name];
+        if (bin) return { bin: path.join(path.dirname(pkg), bin), version: j.version, dir };
       } catch { /* qui non c'è */ }
       if (path.dirname(dir) === dir) return null;
     }
   }
+  const findPrettier = dir => findTool(dir, 'prettier');
+  // ESLint solo per i file che controlla di solito
+  const LINT_RE = /\.(?:[cm]?[jt]sx?|vue|svelte)$/i;
+  const findEslint = (dir, file) => (LINT_RE.test(file) ? findTool(dir, 'eslint') : null);
+
+  // node <bin> args, con il testo su stdin: { code, stdout, stderr }
+  function runTool(bin, args, cwd, input) {
+    return new Promise(done => {
+      const child = spawn(process.execPath, [bin, ...args], { cwd, windowsHide: true });
+      let stdout = '', stderr = '';
+      const timer = setTimeout(() => child.kill(), 30000);
+      child.stdout.setEncoding('utf8').on('data', d => { stdout += d; });
+      child.stderr.setEncoding('utf8').on('data', d => { stderr += d; });
+      child.on('error', e => { clearTimeout(timer); done({ code: -1, stdout: '', stderr: e.message }); });
+      child.on('close', code => { clearTimeout(timer); done({ code, stdout, stderr }); });
+      child.stdin.on('error', () => {});
+      child.stdin.end(input);
+    });
+  }
+  const firstLines = text => (text || '').trim().split('\n').slice(0, 6).join('\n').slice(0, 1000);
 
   // POST { path, content }: il testo formattato con il Prettier e la configurazione del progetto
   async function format(req, res) {
@@ -355,26 +377,47 @@ module.exports = function createEditor(ctx) {
     const r = resolve(p, rel);
     const prettier = findPrettier(path.dirname(r.real));
     if (!prettier) throw ctx.error(404, 'no_prettier');
-    const out = await new Promise(done => {
-      const child = spawn(process.execPath, [prettier.bin, '--stdin-filepath', r.real], { cwd: r.root, windowsHide: true });
-      let stdout = '', stderr = '';
-      const timer = setTimeout(() => child.kill(), 30000);
-      child.stdout.setEncoding('utf8').on('data', d => { stdout += d; });
-      child.stderr.setEncoding('utf8').on('data', d => { stderr += d; });
-      child.on('error', e => { clearTimeout(timer); done({ code: -1, stderr: e.message }); });
-      child.on('close', code => { clearTimeout(timer); done({ code, stdout, stderr }); });
-      child.stdin.on('error', () => {});
-      child.stdin.end(content);
-    });
-    if (out.code !== 0) throw ctx.error(422, 'format_failed', { error: (out.stderr || '').trim().split('\n').slice(0, 6).join('\n').slice(0, 1000) });
+    const out = await runTool(prettier.bin, ['--stdin-filepath', r.real], r.root, content);
+    if (out.code !== 0) throw ctx.error(422, 'format_failed', { error: firstLines(out.stderr) });
     res.json({ content: out.stdout, prettier: prettier.version });
   }
 
-  // highlight.js (BSD-3, vendor/): il core serve solo i file dichiarati nel manifest
-  function highlighter(req, res) {
+  // POST { path, content }: i problemi trovati dall'ESLint e dalla configurazione del progetto sul
+  // testo dell'editor (anche non salvato). { diagnostics: [{ line, column, endLine?, endColumn?,
+  // severity: error|warning, message, rule }], eslint, error? } — error: ESLint non ha potuto
+  // controllare il file (configurazione mancante o sbagliata), senza problemi
+  async function lint(req, res) {
+    const p = project(req.params.id);
+    const { path: rel, content } = req.body || {};
+    if (typeof content !== 'string') throw ctx.error(400, 'bad_content');
+    if (Buffer.byteLength(content) > MAX_FILE) throw ctx.error(413, 'too_large', { limit: MAX_FILE });
+    const r = resolve(p, rel);
+    const eslint = findEslint(path.dirname(r.real), r.real);
+    if (!eslint) throw ctx.error(404, 'no_eslint');
+    const out = await runTool(eslint.bin, ['--stdin', '--stdin-filename', r.real, '--format', 'json'], eslint.dir, content);
+    let report = null;
+    if (out.code === 0 || out.code === 1) { try { report = JSON.parse(out.stdout); } catch { /* sotto */ } }
+    if (!Array.isArray(report)) return res.json({ diagnostics: [], eslint: eslint.version, error: firstLines(out.stderr || out.stdout) || `exit ${out.code}` });
+    const diagnostics = [];
+    for (const m of report[0]?.messages || []) {
+      // "File ignored because…": il file è fuori dalla configurazione, nessun problema
+      if (!m.ruleId && !m.fatal && /ignored/i.test(m.message || '')) continue;
+      diagnostics.push({
+        line: Number(m.line) || 1, column: Number(m.column) || 1,
+        ...(m.endLine ? { endLine: Number(m.endLine), endColumn: Number(m.endColumn) || 1 } : {}),
+        severity: m.severity === 2 || m.fatal ? 'error' : 'warning',
+        message: String(m.message || '').slice(0, 2000), rule: m.ruleId || null,
+      });
+    }
+    res.json({ diagnostics, eslint: eslint.version });
+  }
+
+  // CodeMirror 6 (MIT, vendor/, da scripts/codemirror del repository): il core serve solo i file
+  // dichiarati nel manifest
+  function codemirror(req, res) {
     res.type('application/javascript');
     res.set('Cache-Control', 'public, max-age=86400');
-    res.sendFile(path.join(__dirname, 'vendor', 'highlight.min.js'));
+    res.sendFile(path.join(__dirname, 'vendor', 'codemirror.min.js'));
   }
 
   // Cartelle, file e git solo con la master password sbloccata: con il vault bloccato (o da
@@ -382,5 +425,5 @@ module.exports = function createEditor(ctx) {
   const requireVault = () => { if (ctx.vault.state() !== 'unlocked') ctx.vault.encrypt(''); };
   const locked = fn => async (req, res) => { requireVault(); return fn(req, res); };
 
-  return { handlers: { tree: locked(tree), readFile: locked(readFile), writeFile: locked(writeFile), create: locked(create), rename: locked(rename), remove: locked(remove), gitStatus: locked(gitStatus), headFile: locked(headFile), files: locked(files), search: locked(search), locate: locked(locate), format: locked(format), highlighter } };
+  return { handlers: { tree: locked(tree), readFile: locked(readFile), writeFile: locked(writeFile), create: locked(create), rename: locked(rename), remove: locked(remove), gitStatus: locked(gitStatus), headFile: locked(headFile), files: locked(files), search: locked(search), locate: locked(locate), format: locked(format), lint: locked(lint), codemirror } };
 };

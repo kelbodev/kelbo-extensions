@@ -1,7 +1,7 @@
 // Editor: nella sidebar il progetto e le sue cartelle (caricate una alla volta), nel pannello i
-// file aperti in schede con numeri di riga ed evidenziazione della sintassi (highlight.js, servito
-// dal backend). L'editor è una textarea trasparente sopra il testo colorato: niente build, il
-// testo si scrive come in una textarea normale (annulla, incolla, selezione del browser).
+// file aperti in schede. Il testo è in CodeMirror 6 (vendor/codemirror.min.js, servito dal backend,
+// fatto da scripts/codemirror del repository): uno stato per scheda, con la sua cronologia di
+// annulla, e una sola vista che mostra quello della scheda attiva.
 
 // ---- linguaggi ----
 
@@ -9,24 +9,38 @@ const BY_EXT = {
   js: 'javascript', mjs: 'javascript', cjs: 'javascript', jsx: 'javascript',
   ts: 'typescript', mts: 'typescript', cts: 'typescript', tsx: 'typescript',
   json: 'json', jsonc: 'json', map: 'json', webmanifest: 'json',
-  html: 'xml', htm: 'xml', xml: 'xml', svg: 'xml', vue: 'xml', svelte: 'xml', xsl: 'xml', plist: 'xml',
-  css: 'css', scss: 'scss', sass: 'scss', less: 'less',
+  html: 'html', htm: 'html', vue: 'vue', svelte: 'vue',
+  xml: 'xml', svg: 'xml', xsl: 'xml', plist: 'xml', csproj: 'xml',
+  css: 'css', scss: 'scss', sass: 'sass', less: 'less',
   php: 'php', phtml: 'php',
   md: 'markdown', markdown: 'markdown',
   yml: 'yaml', yaml: 'yaml',
   sql: 'sql',
   sh: 'bash', bash: 'bash', zsh: 'bash', ksh: 'bash',
+  ps1: 'powershell', psm1: 'powershell',
   py: 'python', rb: 'ruby', go: 'go', rs: 'rust', java: 'java', kt: 'kotlin', kts: 'kotlin',
   c: 'c', h: 'c', cpp: 'cpp', cc: 'cpp', hpp: 'cpp', cs: 'csharp', swift: 'swift', m: 'objectivec',
-  ini: 'ini', toml: 'ini', conf: 'ini', cfg: 'ini', properties: 'ini', editorconfig: 'ini',
-  diff: 'diff', patch: 'diff', graphql: 'graphql', gql: 'graphql', lua: 'lua', pl: 'perl', r: 'r',
+  ini: 'ini', conf: 'ini', cfg: 'ini', properties: 'ini', editorconfig: 'ini', toml: 'toml',
+  diff: 'diff', patch: 'diff', lua: 'lua', pl: 'perl', r: 'r', cmake: 'cmake',
 };
-const BY_NAME = { makefile: 'makefile', gnumakefile: 'makefile', '.env': 'ini', '.npmrc': 'ini', '.gitconfig': 'ini', '.bashrc': 'bash', '.zshrc': 'bash', '.profile': 'bash' };
+const BY_NAME = {
+  '.env': 'ini', '.npmrc': 'ini', '.gitconfig': 'ini', '.bashrc': 'bash', '.zshrc': 'bash', '.profile': 'bash',
+  dockerfile: 'dockerfile', 'cmakelists.txt': 'cmake', 'nginx.conf': 'nginx',
+};
+// nomi da mostrare nella barra di stato (nomi propri, uguali in tutte le lingue)
+export const LANG_NAMES = {
+  javascript: 'JavaScript', typescript: 'TypeScript', json: 'JSON', html: 'HTML', vue: 'HTML', xml: 'XML',
+  css: 'CSS', scss: 'SCSS', sass: 'Sass', less: 'Less', php: 'PHP', markdown: 'Markdown', yaml: 'YAML',
+  sql: 'SQL', bash: 'Shell', powershell: 'PowerShell', python: 'Python', ruby: 'Ruby', go: 'Go', rust: 'Rust',
+  java: 'Java', kotlin: 'Kotlin', c: 'C', cpp: 'C++', csharp: 'C#', swift: 'Swift', objectivec: 'Objective-C',
+  ini: 'INI', toml: 'TOML', diff: 'Diff', lua: 'Lua', perl: 'Perl', r: 'R', cmake: 'CMake', dockerfile: 'Dockerfile', nginx: 'Nginx',
+};
 
 export function languageOf(file) {
   const name = String(file).split('/').pop().toLowerCase();
   if (BY_NAME[name]) return BY_NAME[name];
   if (name.startsWith('.env')) return 'ini';
+  if (name.startsWith('dockerfile.')) return 'dockerfile';
   const dot = name.lastIndexOf('.');
   return dot > 0 || (dot === 0 && BY_EXT[name.slice(1)]) ? BY_EXT[name.slice(dot + 1)] || null : null;
 }
@@ -68,31 +82,6 @@ export function gitIndex(files) {
   };
 }
 
-// ---- cerca nel file ----
-
-// Risultati di una ricerca nel testo: { matches: [[inizio, fine]], error }; al massimo FIND_MAX
-export const FIND_MAX = 20000;
-export function findMatches(text, query, { regex = false, matchCase = false, word = false } = {}) {
-  if (!query) return { matches: [] };
-  let source = regex ? query : query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  if (word) source = `\\b(?:${source})\\b`;
-  let re;
-  try { re = new RegExp(source, `g${matchCase ? '' : 'i'}m`); } catch (e) { return { matches: [], error: e.message }; }
-  const matches = [];
-  let m;
-  while ((m = re.exec(text)) && matches.length < FIND_MAX) {
-    if (m[0] === '') { re.lastIndex++; continue; }
-    matches.push([m.index, m.index + m[0].length]);
-  }
-  return { matches, re };
-}
-// Testo che sostituisce un risultato: con le espressioni regolari $1, $<nome>, $&
-export function replacement(found, query, repl, opts) {
-  if (!opts.regex) return repl;
-  const { re } = findMatches(found, query, opts);
-  return re ? found.replace(new RegExp(re.source, re.flags.replace('g', '')), repl) : repl;
-}
-
 // ---- apertura rapida: punteggio di un percorso per quello che si è scritto ----
 
 // { score, hits } (posizioni dei caratteri trovati) o null; prima il nome del file, poi il
@@ -120,147 +109,6 @@ export function fuzzyScore(query, file) {
   if (p.slice(base).startsWith(q)) r.score += 20;
   r.score -= p.length * 0.2;
   return r;
-}
-
-// ---- commenti di riga ----
-
-const COMMENT = {
-  javascript: '//', typescript: '//', php: '//', c: '//', cpp: '//', csharp: '//', java: '//', kotlin: '//', go: '//', rust: '//', swift: '//', scss: '//', less: '//', objectivec: '//',
-  python: '#', ruby: '#', bash: '#', shell: '#', yaml: '#', perl: '#', r: '#', makefile: '#', ini: '#', graphql: '#',
-  sql: '--', lua: '--',
-  css: ['/*', '*/'], xml: ['<!--', '-->'], markdown: ['<!--', '-->'],
-};
-export const commentOf = lang => COMMENT[lang] || null;
-
-// Commenta o decommenta le righe toccate dalla selezione: { from, to, text } da mettere al posto
-// di value.slice(from, to), o null se il linguaggio non ha commenti
-export function toggleComment(value, start, end, lang) {
-  const c = commentOf(lang);
-  if (!c) return null;
-  const from = value.lastIndexOf('\n', start - 1) + 1;
-  let stop = end > start && value[end - 1] === '\n' ? end - 1 : end;
-  let to = value.indexOf('\n', stop);
-  if (to < 0) to = value.length;
-  const lines = value.slice(from, to).split('\n');
-  const [open, close] = Array.isArray(c) ? c : [c, ''];
-  const esc = x => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  const re = new RegExp(`^(\\s*)${esc(open)} ?(.*?)${close ? ` ?${esc(close)}` : ''}$`);
-  const used = lines.filter(l => l.trim());
-  const commented = used.length > 0 && used.every(l => re.test(l));
-  const indent = Math.min(...used.map(l => /^\s*/.exec(l)[0].length), Infinity);
-  const text = lines.map(l => {
-    if (!l.trim()) return l;
-    if (commented) return l.replace(re, (_, sp, body) => sp + body);
-    const at = indent === Infinity ? 0 : indent;
-    return `${l.slice(0, at)}${open} ${l.slice(at)}${close ? ` ${close}` : ''}`;
-  }).join('\n');
-  return { from, to, text };
-}
-
-// ---- parentesi e virgolette chiuse da sole ----
-
-export const PAIRS = { '(': ')', '[': ']', '{': '}', '"': '"', "'": "'", '`': '`' };
-const CLOSERS = new Set([')', ']', '}']);
-// Cosa fare con il carattere `ch` scritto tra `before` e `after` (senza selezione):
-// 'pair' (aggiunge la chiusura), 'skip' (salta quella che c'è già) o null (normale)
-export function pairAction(ch, before, after) {
-  const next = after[0] || '';
-  if ((CLOSERS.has(ch) || ch in PAIRS && PAIRS[ch] === ch) && next === ch) return 'skip';
-  if (!(ch in PAIRS)) return null;
-  const freeAfter = !next || /[\s)\]};,:]/.test(next);
-  if (PAIRS[ch] !== ch) return freeAfter ? 'pair' : null;
-  // virgolette: non dopo una lettera o un numero (l'apostrofo di "l'uso", isn't)
-  const prev = before[before.length - 1] || '';
-  return freeAfter && !/[\w\\]/.test(prev) ? 'pair' : null;
-}
-
-// ---- operazioni sulle righe ----
-
-// righe toccate dalla selezione: [from, to) senza l'a capo finale; una selezione che finisce
-// all'inizio di una riga non la prende
-function lineSpan(value, start, end) {
-  const e = end > start && value[end - 1] === '\n' ? end - 1 : end;
-  const from = value.lastIndexOf('\n', start - 1) + 1;
-  let to = value.indexOf('\n', e);
-  if (to < 0) to = value.length;
-  return { from, to: Math.max(to, from) };
-}
-// Alt+↑/↓: le righe scambiate con quella sopra o sotto. → { from, to, text, sel: [a, b] } da applicare
-export function moveLines(value, start, end, dir) {
-  const { from, to } = lineSpan(value, start, end);
-  const block = value.slice(from, to);
-  if (dir < 0) {
-    if (from === 0) return null;
-    const p = value.lastIndexOf('\n', from - 2) + 1;
-    const prev = value.slice(p, from - 1);
-    return { from: p, to, text: `${block}\n${prev}`, sel: [start - prev.length - 1, end - prev.length - 1] };
-  }
-  if (to >= value.length) return null;
-  let q = value.indexOf('\n', to + 1);
-  if (q < 0) q = value.length;
-  const next = value.slice(to + 1, q);
-  return { from, to: q, text: `${next}\n${block}`, sel: [start + next.length + 1, end + next.length + 1] };
-}
-// Maiusc+Alt+↑/↓: le righe copiate sopra o sotto, la selezione sulla copia
-export function duplicateLines(value, start, end, dir) {
-  const { from, to } = lineSpan(value, start, end);
-  const block = value.slice(from, to);
-  const shift = dir > 0 ? block.length + 1 : 0;
-  return { from, to, text: `${block}\n${block}`, sel: [start + shift, end + shift] };
-}
-// Ctrl/⌘+Maiusc+K: le righe tolte, il cursore all'inizio della riga che segue
-export function deleteLines(value, start, end) {
-  const { from, to } = lineSpan(value, start, end);
-  if (to < value.length) return { from, to: to + 1, text: '', sel: [from, from] };
-  const a = Math.max(0, from - 1);
-  const at = value.lastIndexOf('\n', a - 1) + 1;
-  return { from: a, to, text: '', sel: [Math.min(at, a), Math.min(at, a)] };
-}
-// Ctrl/⌘+D: senza selezione la parola sotto il cursore, poi la volta successiva dello stesso testo
-export function nextOccurrence(value, start, end) {
-  if (start === end) {
-    const W = /[\w$]/;
-    let a = start, b = start;
-    while (a > 0 && W.test(value[a - 1])) a--;
-    while (b < value.length && W.test(value[b])) b++;
-    return a === b ? null : [a, b];
-  }
-  const needle = value.slice(start, end);
-  let i = value.indexOf(needle, end);
-  if (i < 0) i = value.indexOf(needle);
-  return i < 0 || i === start ? null : [i, i + needle.length];
-}
-
-// ---- parentesi corrispondente ----
-
-const OPEN_OF = { ')': '(', ']': '[', '}': '{' };
-const CLOSE_OF = { '(': ')', '[': ']', '{': '}' };
-const BRACKET_SCAN = 100000; // caratteri guardati al massimo
-// Parentesi accanto al cursore (dopo, poi prima) e la sua compagna: [a, b] o null
-export function matchBracket(value, pos) {
-  for (const at of [pos, pos - 1]) {
-    const ch = value[at];
-    if (at < 0 || !ch) continue;
-    if (CLOSE_OF[ch]) {
-      const close = CLOSE_OF[ch];
-      let depth = 0;
-      for (let i = at, n = Math.min(value.length, at + BRACKET_SCAN); i < n; i++) {
-        if (value[i] === ch) depth++;
-        else if (value[i] === close && --depth === 0) return [at, i];
-      }
-      return null;
-    }
-    if (OPEN_OF[ch]) {
-      const open = OPEN_OF[ch];
-      let depth = 0;
-      for (let i = at, n = Math.max(-1, at - BRACKET_SCAN); i > n; i--) {
-        if (value[i] === ch) depth++;
-        else if (value[i] === open && --depth === 0) return [i, at];
-      }
-      return null;
-    }
-  }
-  return null;
 }
 
 // ---- righe cambiate rispetto all'ultimo commit ----
@@ -300,7 +148,29 @@ export function lineDiff(a, b) {
   return hunks;
 }
 
-const HIGHLIGHT_MAX = 300 * 1024; // oltre: testo senza colori, per restare veloci
+// Testo minimo da cambiare per passare da `a` a `b` (stessa parte iniziale e finale tenute):
+// { from, to, insert } su a — la formattazione cambia solo dove serve, il cursore resta
+export function minimalChange(a, b) {
+  let pre = 0;
+  const max = Math.min(a.length, b.length);
+  while (pre < max && a.charCodeAt(pre) === b.charCodeAt(pre)) pre++;
+  let suf = 0;
+  while (suf < max - pre && a.charCodeAt(a.length - 1 - suf) === b.charCodeAt(b.length - 1 - suf)) suf++;
+  return { from: pre, to: a.length - suf, insert: b.slice(pre, b.length - suf) };
+}
+
+// Problema di ESLint (righe e colonne da 1) → posizioni nel documento: [from, to], mai vuoto se la
+// riga ha testo. doc come il Text di CodeMirror: { lines, line(n) → { from, to } }
+export function diagnosticRange(doc, d) {
+  const line = n => doc.line(Math.min(Math.max(1, n | 0), doc.lines));
+  const at = (n, col) => { const l = line(n); return Math.min(l.from + Math.max(0, (col | 0) - 1), l.to); };
+  const from = at(d.line, d.column);
+  let to = d.endLine ? at(d.endLine, d.endColumn) : from;
+  if (to <= from) to = Math.min(from + 1, line(d.line).to);
+  return [from, Math.max(from, to)];
+}
+
+const FIND_MAX = 20000; // risultati contati al massimo nella barra di ricerca
 
 export default {
   mount(ctx) {
@@ -309,16 +179,14 @@ export default {
     const $ = (root, role) => root.querySelector(`[data-role="${role}"]`);
     const STORE = 'kelbo.editor.project';
 
-    let hljs = null;
-    const hljsReady = import('/api/ext/editor/vendor/highlight.js').then(m => { hljs = m.default; rerenderHighlight(); }).catch(e => console.error('[editor] highlight.js', e));
-
     let projects = [];
     let projectId = null;
     const dirs = new Map();       // percorso cartella → { entries, truncated } | 'loading' | { error }
     const expanded = new Set();   // cartelle aperte
-    let tabs = [];                // { path, kind: text|binary|tooLarge|loading|error, content, saved, mtime, writable, lang, scroll, sel, size, error }
+    let tabs = [];                // { path, kind: text|binary|tooLarge|loading|error, state (CodeMirror), savedDoc, crlf, mtime, writable, lang, scroll, sel, size, error }
     let current = -1;
-    let editor = null;            // { ta, hl, gutter, code, tab }
+    let editor = null;            // { view (EditorView), tab }
+    let langStamp = 0;            // lingua di Kelbo cambiata: frasi di CodeMirror da rifare
     let gitInfo = null;           // { repo, branch, files } del progetto
     let gitOf = () => null;       // percorso → stato git
     let gitSeq = 0;
@@ -355,7 +223,7 @@ export default {
     }
     const lockedHtml = () => `<div class="ed-locked">${icon('lock')}<p>${esc(t('vault.locked'))}</p><button class="btn btn-primary btn-sm" data-unlock>${icon('key-round')} ${esc(t('vault.unlock'))}</button></div>`;
 
-    const dirty = tb => tb.kind === 'text' && tb.content !== tb.saved;
+    const dirty = tb => { if (tb.kind !== 'text') return false; const st = (editor?.tab === tb ? editor.view.state : tb.state); return !!st && !st.doc.eq(tb.savedDoc); };
     const baseName = p => p.split('/').pop();
     const api = {
       tree: (dir, prompt = true) => guarded(() => ctx.api.get(`/projects/${encodeURIComponent(projectId)}/tree?path=${encodeURIComponent(dir)}`), prompt),
@@ -369,6 +237,7 @@ export default {
       files: () => guarded(() => ctx.api.get(`/projects/${encodeURIComponent(projectId)}/files`), true),
       search: body => guarded(() => ctx.api.post(`/projects/${encodeURIComponent(projectId)}/search`, body), true),
       format: body => guarded(() => ctx.api.post(`/projects/${encodeURIComponent(projectId)}/format`, body), true),
+      lint: body => guarded(() => ctx.api.post(`/projects/${encodeURIComponent(projectId)}/lint`, body), false),
       locate: body => guarded(() => ctx.api.post('/locate', body), true),
     };
     // elenco dei file del progetto per l'apertura rapida (tenuto 30 s, rifatto dopo ogni modifica all'albero)
@@ -696,10 +565,16 @@ export default {
     async function loadInto(tab) {
       try {
         const r = await api.read(tab.path, !tab.restored);
-        Object.assign(tab, { size: r.size, mtime: r.mtime, writable: r.writable !== false, formatter: !!r.formatter });
+        Object.assign(tab, { size: r.size, mtime: r.mtime, writable: r.writable !== false, formatter: !!r.formatter, linter: !!r.linter });
         if (r.binary) tab.kind = 'binary';
         else if (r.tooLarge) { tab.kind = 'tooLarge'; tab.limit = r.limit; }
-        else Object.assign(tab, { kind: 'text', content: r.content, saved: r.content, indent: indentUnit(r.content) });
+        else {
+          Object.assign(tab, { kind: 'text', content: r.content, crlf: r.content.includes('\r\n'), indent: indentUnit(r.content), wasDirty: false, lintError: null });
+          // testo nuovo: stato (e cronologia di annulla) rifatto; la posizione resta
+          if (editor?.tab === tab) { editor.view.destroy(); editor = null; }
+          delete tab.state; delete tab.cfg;
+          ensureState(tab);
+        }
         tab.retry = false;
       } catch (e) {
         if (e.vault) tab.retry = true; // aperto di nuovo quando si sblocca
@@ -713,7 +588,6 @@ export default {
     function activate(i) {
       keepEditorState();
       current = i;
-      find.dirty = true;
       renderTabs(); renderEditor(); renderTree();
     }
     async function closeTab(i) {
@@ -755,130 +629,140 @@ export default {
       if (tb && e.button === 1) closeTab(Number(tb.dataset.tab));
     });
 
-    // ---- editor ----
+
+    // ---- editor: CodeMirror ----
+
+    // Testo della scheda: dallo stato della vista se è quella mostrata, altrimenti da quello
+    // tenuto nella scheda (o, prima che CodeMirror sia caricato, dal testo letto)
+    const stateOf = tb => (editor?.tab === tb ? editor.view.state : tb.state) || null;
+    const textOf = tb => { const st = stateOf(tb); return st ? st.doc.toString() : tb.content ?? ''; };
+    // testo da scrivere sul disco: a capo come nel file (CodeMirror tiene sempre \n)
+    const diskText = (tb, text = textOf(tb)) => (tb.crlf ? text.replace(/\n/g, '\r\n') : text);
 
     function keepEditorState() {
       if (!editor) return;
-      editor.tab.scroll = [editor.ta.scrollTop, editor.ta.scrollLeft];
-      editor.tab.sel = [editor.ta.selectionStart, editor.ta.selectionEnd];
+      const { view, tab } = editor;
+      tab.state = view.state;
+      tab.scroll = [view.scrollDOM.scrollTop, view.scrollDOM.scrollLeft];
+      const m = view.state.selection.main;
+      tab.sel = [m.anchor, m.head];
     }
 
-    function highlighted(tab) {
-      if (!hljs || !tab.lang || tab.content.length > HIGHLIGHT_MAX || !hljs.getLanguage(tab.lang)) return esc(tab.content);
-      try { return hljs.highlight(tab.content, { language: tab.lang, ignoreIllegals: true }).value; } catch { return esc(tab.content); }
+    // Parti che cambiano da scheda a scheda o con le impostazioni: linguaggio, rientro, sola
+    // lettura, ESLint, frasi di CodeMirror nella lingua di Kelbo
+    let cfg = null;               // { lang, indent, readOnly, lint, phrases }: Compartment
+    let baseExtensions = null;
+    const cmPhrases = () => ({
+      'Fold line': t('cm.foldLine'), 'Unfold line': t('cm.unfoldLine'), 'Folded lines': t('cm.foldedLines'), 'Unfolded lines': t('cm.unfoldedLines'),
+      'folded code': t('cm.foldedCode'), unfold: t('cm.unfold'), Completions: t('cm.completions'), Diagnostics: t('cm.diagnostics'),
+      'No diagnostics': t('cm.noDiagnostics'), close: t('cm.close'), 'Control character': t('cm.controlCharacter'), 'Selection deleted': t('cm.selectionDeleted'),
+    });
+    const langExtension = lang => { try { return CM.languages[lang]?.() || []; } catch { return []; } };
+    const tabConfig = tb => ({
+      lang: tb.lang || '', indent: tb.indent || '  ', readOnly: !tb.writable, lint: !!tb.linter, phrases: langStamp,
+    });
+    const cfgExtension = (key, tb) => {
+      if (key === 'lang') return langExtension(tb.lang);
+      if (key === 'indent') return CM.indentUnit.of(tb.indent || '  ');
+      if (key === 'readOnly') return CM.EditorState.readOnly.of(!tb.writable);
+      if (key === 'lint') return tb.linter ? CM.linter(view => runLint(tb, view), { delay: 900 }) : [];
+      return CM.EditorState.phrases.of(cmPhrases());
+    };
+
+    // colori della sintassi: le variabili del tema di Kelbo
+    function highlightStyle() {
+      const T = CM.tags;
+      return CM.HighlightStyle.define([
+        { tag: [T.comment, T.lineComment, T.blockComment, T.docComment, T.meta, T.processingInstruction], color: 'var(--code-comment)', fontStyle: 'italic' },
+        { tag: [T.keyword, T.controlKeyword, T.operatorKeyword, T.definitionKeyword, T.moduleKeyword, T.modifier, T.self, T.typeName, T.standard(T.variableName)], color: 'var(--code-keyword)' },
+        { tag: [T.string, T.special(T.string), T.regexp, T.character, T.escape, T.inserted, T.url], color: 'var(--code-string)' },
+        { tag: [T.number, T.integer, T.float, T.bool, T.atom, T.null, T.unit, T.color], color: 'var(--code-number)' },
+        { tag: [T.function(T.variableName), T.function(T.propertyName), T.className, T.definition(T.typeName), T.heading, T.labelName, T.macroName, T.namespace], color: 'var(--code-function)' },
+        { tag: [T.tagName, T.attributeName, T.propertyName, T.definition(T.propertyName), T.angleBracket], color: 'var(--code-key)' },
+        { tag: [T.special(T.variableName), T.local(T.variableName), T.definition(T.variableName)], color: 'var(--code-variable)' },
+        { tag: [T.deleted, T.invalid], color: 'var(--danger)' },
+        { tag: T.heading, fontWeight: '600' }, { tag: T.strong, fontWeight: '600' }, { tag: T.emphasis, fontStyle: 'italic' },
+        { tag: T.link, textDecoration: 'underline' }, { tag: T.strikethrough, textDecoration: 'line-through' },
+      ]);
     }
 
-    function renderEditor() {
-      const body = $(ctx.root, 'body');
-      editor = null;
-      const tab = tabs[current];
-      if (locked) { body.innerHTML = lockedHtml(); renderStatus(); return; }
-      const msg = text => { body.innerHTML = `<div class="ed-msg">${esc(text)}</div>`; renderStatus(); };
-      if (!tab) return msg(t('editor.empty'));
-      const name = baseName(tab.path);
-      if (tab.kind === 'loading') return msg(t('editor.loading', { file: name }));
-      if (tab.kind === 'error') return msg(tab.error);
-      if (tab.kind === 'binary') return msg(t('editor.binary', { file: name }));
-      if (tab.kind === 'tooLarge') return msg(t('editor.tooLarge', { file: name, size: fmt.bytes(tab.size), limit: fmt.bytes(tab.limit) }));
-      body.innerHTML = `<div class="ed-code">
-          <pre class="ed-gutter" aria-hidden="true"></pre>
-          <pre class="ed-chg" data-role="changes"></pre>
-          <div class="ed-area">
-            <pre class="ed-marks" aria-hidden="true"></pre>
-            <div class="ed-brackets" aria-hidden="true"></div>
-            <pre class="ed-hl hljs" aria-hidden="true"><code></code></pre>
-            <textarea class="ed-input" spellcheck="false" autocapitalize="off" autocomplete="off" wrap="off" aria-label="${esc(tab.path)}" ${tab.writable ? '' : 'readonly'}></textarea>
-          </div>
-        </div>`;
-      const ta = body.querySelector('.ed-input');
-      editor = { ta, hl: body.querySelector('.ed-hl'), code: body.querySelector('.ed-hl code'), gutter: body.querySelector('.ed-gutter'), marks: body.querySelector('.ed-marks'), br: body.querySelector('.ed-brackets'), chg: body.querySelector('.ed-chg'), hunks: [], tab, lines: 0 };
-      ta.value = tab.content;
-      paint();
-      ta.setSelectionRange(tab.sel[0], tab.sel[1]);
-      ta.scrollTop = tab.scroll[0]; ta.scrollLeft = tab.scroll[1];
-      syncScroll();
-      if (!find.open || !findEl().contains(document.activeElement)) ta.focus({ preventScroll: true });
-      applyPending();
-      renderStatus();
-      ensureHead(tab);
-      computeChanges();
-    }
-    // posizione chiesta da openFile, appena il testo è a vista
-    function applyPending() {
-      const tab = editor?.tab;
-      if (!tab?.pendingPos) return;
-      const { line, column = 1, length = 0 } = tab.pendingPos;
-      delete tab.pendingPos;
-      goTo(line, column, length);
-    }
-    // riga e colonna (da 1) → selezione e scorrimento perché si veda
-    function goTo(line, column = 1, length = 0) {
-      if (!editor) return;
-      const { ta } = editor;
-      const lines = ta.value.split('\n');
-      const l = Math.min(Math.max(1, line | 0), lines.length);
-      let offset = 0;
-      for (let i = 0; i < l - 1; i++) offset += lines[i].length + 1;
-      const col = Math.min(Math.max(1, column | 0), lines[l - 1].length + 1);
-      const at = offset + col - 1;
-      ta.focus({ preventScroll: true });
-      ta.setSelectionRange(at, Math.min(at + length, ta.value.length));
-      reveal(at);
-      renderStatus();
-    }
-    // scorre la textarea fino al carattere `at` (riga a un terzo dall'alto, se non si vede)
-    function reveal(at) {
-      const { ta } = editor;
-      const st = getComputedStyle(ta);
-      const lh = parseFloat(st.lineHeight) || 19;
-      const before = ta.value.slice(0, at);
-      const line = before.split('\n').length - 1;
-      const col = before.length - before.lastIndexOf('\n') - 1;
-      const top = line * lh;
-      if (top < ta.scrollTop || top > ta.scrollTop + ta.clientHeight - lh * 2) ta.scrollTop = Math.max(0, top - ta.clientHeight / 3);
-      const x = col * charWidth(st);
-      if (x < ta.scrollLeft || x > ta.scrollLeft + ta.clientWidth - 60) ta.scrollLeft = Math.max(0, x - ta.clientWidth / 2);
-      syncScroll();
-    }
-
-    function charWidth(st) {
-      if (!charWidth.cw) { const c = document.createElement('canvas').getContext('2d'); c.font = `${st.fontSize} ${st.fontFamily}`; charWidth.cw = c.measureText('M').width || 7.5; }
-      return charWidth.cw;
-    }
-
-    // ---- parentesi corrispondente: due riquadri sopra il testo ----
-
-    function paintBrackets() {
-      if (!editor) return;
-      const { ta, br } = editor;
-      const m = ta.selectionStart === ta.selectionEnd ? matchBracket(ta.value, ta.selectionStart) : null;
-      if (!m) { if (br.firstChild) br.innerHTML = ''; return; }
-      const st = getComputedStyle(ta);
-      const lh = parseFloat(st.lineHeight) || 19, cw = charWidth(st);
-      const tabSize = parseInt(st.tabSize, 10) || 4;
-      const top0 = parseFloat(st.paddingTop) || 0, left0 = parseFloat(st.paddingLeft) || 0;
-      br.innerHTML = m.map(at => {
-        const lineStart = ta.value.lastIndexOf('\n', at - 1) + 1;
-        const line = ta.value.slice(0, lineStart).split('\n').length - 1;
-        let col = 0;
-        for (let i = lineStart; i < at; i++) col = ta.value[i] === '\t' ? (Math.floor(col / tabSize) + 1) * tabSize : col + 1;
-        return `<span style="top:${top0 + line * lh}px;left:${left0 + col * cw}px;width:${cw}px;height:${lh}px"></span>`;
-      }).join('');
-      br.style.transform = `translate(${-ta.scrollLeft}px,${-ta.scrollTop}px)`;
-    }
-    function jumpBracket() {
-      const { ta } = editor;
-      const pos = ta.selectionStart;
-      const m = matchBracket(ta.value, pos);
-      if (!m) return;
-      const to = pos === m[0] || pos === m[0] + 1 ? m[1] : m[0];
-      ta.setSelectionRange(to, to);
-      reveal(to);
-      renderStatus();
+    // aspetto di CodeMirror con le variabili CSS di Kelbo (chiaro e scuro insieme)
+    function editorTheme() {
+      const mix = (c, p) => `color-mix(in srgb, ${c} ${p}%, transparent)`;
+      return CM.EditorView.theme({
+        '&': { height: '100%', backgroundColor: 'var(--bg)', color: 'var(--text)', fontSize: '12.5px' },
+        '.cm-scroller': { fontFamily: 'var(--font)', lineHeight: '1.55' },
+        '.cm-content': { caretColor: 'var(--text)', padding: '10px 0' },
+        '.cm-line': { padding: '0 14px 0 6px' },
+        '&.cm-focused': { outline: 'none' },
+        '.cm-cursor, .cm-dropCursor': { borderLeftColor: 'var(--text)' },
+        '&.cm-focused > .cm-scroller > .cm-selectionLayer .cm-selectionBackground, .cm-selectionBackground, .cm-content ::selection': { backgroundColor: `${mix('var(--ext-color)', 30)} !important` },
+        '.cm-gutters': { backgroundColor: 'var(--bg)', color: 'var(--muted)', borderRight: '1px solid var(--border)' },
+        '.cm-lineNumbers .cm-gutterElement': { padding: '0 8px 0 12px', minWidth: '32px', opacity: '.65' },
+        '.cm-activeLineGutter': { backgroundColor: 'transparent' },
+        '.cm-activeLineGutter.cm-gutterElement': { opacity: '1', color: 'var(--text)' },
+        '.cm-activeLine': { backgroundColor: mix('var(--text)', 4) },
+        '.cm-foldGutter .cm-gutterElement': { padding: '0 4px', cursor: 'pointer' },
+        '.cm-foldPlaceholder': { backgroundColor: 'var(--surface2)', border: '1px solid var(--border)', color: 'var(--muted)', padding: '0 6px', borderRadius: '4px' },
+        '.cm-matchingBracket, &.cm-focused .cm-matchingBracket': { backgroundColor: mix('var(--text)', 10), outline: `1px solid ${mix('var(--text)', 45)}`, color: 'inherit' },
+        '.cm-nonmatchingBracket, &.cm-focused .cm-nonmatchingBracket': { backgroundColor: mix('var(--danger)', 25), color: 'inherit' },
+        '.cm-selectionMatch': { backgroundColor: mix('var(--ext-color)', 14) },
+        '.cm-searchMatch': { backgroundColor: mix('var(--warning)', 30), borderRadius: '2px' },
+        '.cm-searchMatch.cm-searchMatch-selected': { backgroundColor: mix('var(--warning)', 60), outline: '1px solid var(--warning)' },
+        '.cm-panels': { backgroundColor: 'var(--surface)', color: 'var(--text)' },
+        '.cm-panels.cm-panels-top': { borderBottom: '1px solid var(--border)' },
+        '.cm-panels.cm-panels-bottom': { borderTop: '1px solid var(--border)' },
+        '.cm-tooltip': { backgroundColor: 'var(--surface)', color: 'var(--text)', border: '1px solid var(--border)', borderRadius: '6px', boxShadow: '0 6px 20px rgba(0,0,0,.25)', overflow: 'hidden' },
+        '.cm-tooltip-autocomplete > ul': { fontFamily: 'var(--font)', fontSize: '12px', maxHeight: '16em' },
+        '.cm-tooltip-autocomplete > ul > li': { padding: '2px 8px !important' },
+        '.cm-tooltip-autocomplete > ul > li[aria-selected]': { backgroundColor: mix('var(--ext-color)', 28), color: 'var(--text)' },
+        '.cm-completionMatchedText': { textDecoration: 'none', color: 'var(--ext-color)', fontWeight: '600' },
+        '.cm-completionDetail': { color: 'var(--muted)' },
+        '.cm-diagnostic': { padding: '4px 8px', fontSize: '12px' },
+        '.cm-diagnostic-error': { borderLeft: '3px solid var(--danger)' },
+        '.cm-diagnostic-warning': { borderLeft: '3px solid var(--warning)' },
+        '.cm-diagnosticSource': { color: 'var(--muted)', fontSize: '11px' },
+        '.cm-lintRange-error': { backgroundImage: 'none', textDecoration: 'underline wavy var(--danger)', textDecorationSkipInk: 'none', textUnderlineOffset: '3px' },
+        '.cm-lintRange-warning': { backgroundImage: 'none', textDecoration: 'underline wavy var(--warning)', textDecorationSkipInk: 'none', textUnderlineOffset: '3px' },
+        '.cm-panel.cm-panel-lint ul': { maxHeight: '160px', fontSize: '12px' },
+        '.cm-panel.cm-panel-lint ul [aria-selected], .cm-panel.cm-panel-lint ul:focus [aria-selected]': { background: mix('var(--ext-color)', 22), color: 'var(--text)' },
+        '.cm-panel.cm-panel-lint ul:focus [aria-selected] .cm-diagnosticSource': { color: 'var(--muted)' },
+        '.cm-panel.cm-panel-lint button[name=close]': { color: 'var(--muted)' },
+        '.cm-specialChar': { color: 'var(--danger)' },
+      });
     }
 
     // ---- righe cambiate rispetto all'ultimo commit, nel margine ----
 
+    let setChanges = null, changesField = null, ChangeMarker = null;
+    function changesExtensions() {
+      setChanges = CM.StateEffect.define();
+      changesField = CM.StateField.define({
+        create: () => ({ hunks: [], set: CM.RangeSet.empty }),
+        update(v, tr) {
+          for (const e of tr.effects) if (e.is(setChanges)) return e.value;
+          return tr.docChanged ? { hunks: v.hunks, set: v.set.map(tr.changes) } : v;
+        },
+      });
+      ChangeMarker = class extends CM.GutterMarker {
+        constructor(type, k, title) { super(); this.type = type; this.k = k; this.title = title; }
+        eq(o) { return o.type === this.type && o.k === this.k && o.title === this.title; }
+        toDOM() { const s = document.createElement('span'); s.className = `ed-chg-${this.type}`; s.title = this.title; s.dataset.hunk = this.k; return s; }
+      };
+      return [changesField, CM.gutter({
+        class: 'ed-chg',
+        markers: v => v.state.field(changesField).set,
+        domEventHandlers: {
+          mousedown(view, block, e) {
+            const k = e.target.closest?.('[data-hunk]')?.dataset.hunk;
+            if (k === undefined) return false;
+            e.preventDefault();
+            openHunk(Number(k));
+            return true;
+          },
+        },
+      })];
+    }
     const splitLines = text => text.split('\n').map(l => (l.endsWith('\r') ? l.slice(0, -1) : l));
     async function ensureHead(tab) {
       if (!gitInfo?.repo || tab.kind !== 'text' || tab.head !== undefined || tab.headLoading) return;
@@ -896,225 +780,229 @@ export default {
     }
     function computeChanges() {
       clearTimeout(changesTimer);
-      if (!editor) return;
-      const { tab } = editor;
-      const lines = splitLines(tab.content);
+      if (!editor || !changesField) return;
+      const { tab, view } = editor;
+      const doc = view.state.doc;
+      const lines = splitLines(doc.toString());
       let hunks = [];
       if (Array.isArray(tab.head)) hunks = lineDiff(tab.head, lines);
       else if (tab.head === null && ['untracked', 'added'].includes(gitOf(tab.path, false))) hunks = [{ type: 'add', start: 0, count: lines.length, oldStart: 0, oldCount: 0 }];
-      editor.hunks = hunks;
-      const marks = new Array(lines.length).fill('');
+      const b = new CM.RangeSetBuilder();
+      const marks = [];
       hunks.forEach((h, k) => {
-        if (h.type === 'gone') { const at = Math.min(h.start, lines.length - 1); if (!marks[at]) marks[at] = `<span class="ed-chg-gone${h.start >= lines.length ? ' ed-chg-end' : ''}" data-hunk="${k}" title="${esc(t('changes.gone', { count: h.oldCount }))}"></span>`; return; }
-        const title = esc(t(h.type === 'add' ? 'changes.add' : 'changes.mod', { count: h.count }));
-        for (let i = h.start; i < h.start + h.count; i++) marks[i] = `<span class="ed-chg-${h.type}" data-hunk="${k}" title="${title}"></span>`;
+        if (h.type === 'gone') {
+          const end = h.start >= doc.lines;
+          marks.push([Math.min(h.start + 1, doc.lines), new ChangeMarker(end ? 'gone ed-chg-end' : 'gone', k, t('changes.gone', { count: h.oldCount }))]);
+          return;
+        }
+        const title = t(h.type === 'add' ? 'changes.add' : 'changes.mod', { count: h.count });
+        for (let i = h.start; i < h.start + h.count && i < doc.lines; i++) marks.push([i + 1, new ChangeMarker(h.type, k, title)]);
       });
-      editor.chg.innerHTML = `${marks.join('\n')}\n`;
-      editor.chg.scrollTop = editor.ta.scrollTop;
+      // un segno per riga, in ordine (una riga tolta prima di una cambiata cede il posto)
+      const byLine = new Map();
+      for (const [line, m] of marks) if (!byLine.has(line) || m.type !== 'gone') byLine.set(line, m);
+      for (const line of [...byLine.keys()].sort((x, y) => x - y)) { const from = doc.line(line).from; b.add(from, from, byLine.get(line)); }
+      view.dispatch({ effects: setChanges.of({ hunks, set: b.finish() }) });
     }
     // un blocco: com'era nel commit e com'è ora, con il ripristino (annullabile)
     async function openHunk(k) {
       if (!editor) return;
       const { tab } = editor;
-      const h = editor.hunks[k];
+      const h = editor.view.state.field(changesField).hunks[k];
       if (!h) return;
-      const now = splitLines(tab.content).slice(h.start, h.start + h.count);
+      const docLines = splitLines(editor.view.state.doc.toString());
+      const now = docLines.slice(h.start, h.start + h.count);
       const old = Array.isArray(tab.head) ? tab.head.slice(h.oldStart, h.oldStart + h.oldCount) : [];
-      const line = Math.min(h.start + 1, splitLines(tab.content).length);
+      const line = Math.min(h.start + 1, docLines.length);
       const html = `<pre class="ed-hunk">${old.map(l => `<span class="ed-hunk-del">- ${esc(l)}</span>`).join('')}${now.map(l => `<span class="ed-hunk-add">+ ${esc(l)}</span>`).join('')}</pre>`;
       const canRevert = tab.writable && Array.isArray(tab.head);
       const choice = await askChoice(t('changes.title', { line: fmt.number(line) }), null,
         canRevert ? [{ id: 'revert', label: t('changes.revert'), cls: 'btn-primary', icon: 'undo-2' }] : [], { html, cancel: 'core.action.close' });
-      if (choice !== 'revert' || !editor || editor.tab !== tab || editor.hunks[k] !== h) return;
-      const { ta } = editor;
-      const crlf = tab.content.includes('\r\n');
-      const raw = tab.content.split('\n');
-      const restored = old.map((l, i) => (crlf && (h.start + i < raw.length - 1 || h.start + h.count < raw.length) ? `${l}\r` : l));
-      const next = [...raw.slice(0, h.start), ...restored, ...raw.slice(h.start + h.count)].join('\n');
-      const top = ta.scrollTop, left = ta.scrollLeft;
-      ta.focus({ preventScroll: true });
-      ta.setSelectionRange(0, ta.value.length);
-      insertText(next);
-      ta.scrollTop = top; ta.scrollLeft = left;
-      goTo(h.start + 1, 1);
-      ta.scrollTop = top; syncScroll();
+      if (choice !== 'revert' || !editor || editor.tab !== tab || editor.view.state.field(changesField).hunks[k] !== h) return;
+      const { view } = editor;
+      const doc = view.state.doc;
+      let change;
+      if (h.type === 'gone') {
+        change = h.start >= doc.lines ? { from: doc.length, insert: `\n${old.join('\n')}` } : { from: doc.line(h.start + 1).from, insert: `${old.join('\n')}\n` };
+      } else {
+        const a = doc.line(h.start + 1), z = doc.line(Math.min(h.start + h.count, doc.lines));
+        if (h.type === 'mod') change = { from: a.from, to: z.to, insert: old.join('\n') };
+        else change = z.to < doc.length ? { from: a.from, to: z.to + 1 } : { from: Math.max(0, a.from - 1), to: z.to };
+      }
+      view.dispatch({ changes: change, selection: { anchor: change.from }, scrollIntoView: true, userEvent: 'input.revert' });
+      view.focus();
       computeChanges();
     }
-    $(ctx.root, 'body').addEventListener('click', e => {
-      const m = e.target.closest('[data-hunk]');
-      if (m && editor?.chg.contains(m)) openHunk(Number(m.dataset.hunk));
-    });
 
-    // testo colorato e numeri di riga allineati alla textarea
-    let paintQueued = false;
-    function paint() {
-      if (!editor) return;
-      const { tab, code, gutter } = editor;
-      code.innerHTML = `${highlighted(tab)}\n`;
-      paintMarks();
-      const lines = tab.content.split('\n').length;
-      if (lines !== editor.lines) {
-        editor.lines = lines;
-        gutter.textContent = Array.from({ length: lines }, (_, i) => i + 1).join('\n') + '\n';
-      }
-      syncScroll();
-    }
-    function queuePaint() {
-      if (paintQueued) return;
-      paintQueued = true;
-      requestAnimationFrame(() => { paintQueued = false; paint(); });
-    }
-    function rerenderHighlight() { if (editor) paint(); }
-    function syncScroll() {
-      if (!editor) return;
-      const { ta, hl, gutter, marks } = editor;
-      hl.scrollTop = ta.scrollTop; hl.scrollLeft = ta.scrollLeft;
-      marks.scrollTop = ta.scrollTop; marks.scrollLeft = ta.scrollLeft;
-      gutter.scrollTop = ta.scrollTop;
-      editor.chg.scrollTop = ta.scrollTop;
-      if (editor.br.firstChild) editor.br.style.transform = `translate(${-ta.scrollLeft}px,${-ta.scrollTop}px)`;
+    // ---- ESLint del progetto ----
+
+    async function runLint(tab, view) {
+      const state = view.state;
+      let r;
+      try { r = await api.lint({ path: tab.path, content: diskText(tab, state.doc.toString()) }); }
+      catch (e) { tab.lintError = e.vault ? null : e.message; queueStatus(); return []; }
+      tab.lintError = r.error || null;
+      tab.lintVersion = r.eslint || null;
+      queueStatus();
+      return r.diagnostics.map(d => {
+        const [from, to] = diagnosticRange(state.doc, d);
+        return { from, to, severity: d.severity, message: d.message, source: d.rule ? `ESLint · ${d.rule}` : 'ESLint' };
+      });
     }
 
-    function changed() {
-      const { ta, tab } = editor;
-      const wasDirty = dirty(tab);
-      tab.content = ta.value;
-      if (find.open) find.dirty = true;
-      queuePaint();
-      scheduleChanges();
-      if (dirty(tab) !== wasDirty) { renderTabs(); renderTree(); }
+    // ---- creazione ----
+
+    let CM = null, cmFailed = false;
+    import('/api/ext/editor/vendor/codemirror.js').then(m => {
+      CM = m;
+      cfg = { lang: new CM.Compartment(), indent: new CM.Compartment(), readOnly: new CM.Compartment(), lint: new CM.Compartment(), phrases: new CM.Compartment() };
+      baseExtensions = buildBase();
+      for (const tb of tabs) if (tb.kind === 'text') ensureState(tb);
+      renderEditor(); renderTabs();
+    }).catch(e => { console.error('[editor] CodeMirror', e); cmFailed = true; renderEditor(); });
+
+    function buildBase() {
+      const keys = [
+        { key: 'Mod-d', run: CM.selectNextOccurrence, preventDefault: true },
+        { key: 'Mod-Shift-\\', run: CM.cursorMatchingBracket },
+        { key: 'Mod-Shift-|', run: CM.cursorMatchingBracket },
+        { key: 'Mod-Shift-m', run: CM.openLintPanel },
+        { key: 'F8', run: CM.nextDiagnostic },
+        CM.indentWithTab,
+      ];
+      return [
+        CM.lineNumbers(), CM.highlightActiveLineGutter(), CM.foldGutter(), changesExtensions(), CM.lintGutter(),
+        CM.highlightSpecialChars(), CM.history(), CM.drawSelection(), CM.dropCursor(),
+        CM.EditorState.allowMultipleSelections.of(true), CM.indentOnInput(), CM.bracketMatching(), CM.closeBrackets(),
+        CM.autocompletion({ activateOnTyping: true, maxRenderedOptions: 60 }),
+        // parole del file come completamenti, insieme a quelle del linguaggio
+        CM.EditorState.languageData.of(() => [{ autocomplete: CM.completeAnyWord }]),
+        CM.rectangularSelection(), CM.crosshairCursor(), CM.highlightActiveLine(), CM.highlightSelectionMatches(),
+        CM.syntaxHighlighting(highlightStyle()),
+        CM.search({ top: true, createPanel: view => createFindPanel(view) }),
+        CM.keymap.of([...CM.closeBracketsKeymap, ...keys, ...CM.defaultKeymap, ...CM.historyKeymap, ...CM.foldKeymap, ...CM.completionKeymap, ...CM.lintKeymap]),
+        editorTheme(),
+        CM.EditorView.updateListener.of(onUpdate),
+      ];
+    }
+
+    function ensureState(tab) {
+      if (tab.state || !CM || tab.kind !== 'text') return;
+      const text = tab.content ?? '';
+      const len = text.replace(/\r\n/g, '\n').length;
+      const clamp = n => Math.min(Math.max(0, n | 0), len);
+      const c = tabConfig(tab);
+      tab.state = CM.EditorState.create({
+        doc: text,
+        selection: CM.EditorSelection.single(clamp(tab.sel?.[0]), clamp(tab.sel?.[1])),
+        extensions: [baseExtensions, ...Object.keys(cfg).map(k => cfg[k].of(cfgExtension(k, tab)))],
+      });
+      tab.cfg = c;
+      tab.savedDoc = tab.state.doc;
+      delete tab.content;
+    }
+    // impostazioni della scheda cambiate (rinominata, ricaricata, lingua di Kelbo): riconfigurate
+    function syncConfig(view, tab) {
+      const c = tabConfig(tab);
+      const effects = Object.keys(cfg).filter(k => tab.cfg?.[k] !== c[k]).map(k => cfg[k].reconfigure(cfgExtension(k, tab)));
+      tab.cfg = c;
+      if (effects.length) view.dispatch({ effects });
+    }
+
+    function renderEditor() {
+      const body = $(ctx.root, 'body');
+      if (editor) { keepEditorState(); editor.view.destroy(); editor = null; }
+      const tab = tabs[current];
+      if (locked) { body.innerHTML = lockedHtml(); renderStatus(); return; }
+      const msg = text => { body.innerHTML = `<div class="ed-msg">${esc(text)}</div>`; renderStatus(); };
+      if (!tab) return msg(t('editor.empty'));
+      const name = baseName(tab.path);
+      if (tab.kind === 'loading') return msg(t('editor.loading', { file: name }));
+      if (tab.kind === 'error') return msg(tab.error);
+      if (tab.kind === 'binary') return msg(t('editor.binary', { file: name }));
+      if (tab.kind === 'tooLarge') return msg(t('editor.tooLarge', { file: name, size: fmt.bytes(tab.size), limit: fmt.bytes(tab.limit) }));
+      if (cmFailed) return msg(t('editor.cmFailed'));
+      if (!CM) return msg(t('editor.loading', { file: name }));
+      ensureState(tab);
+      body.innerHTML = '<div class="ed-code"></div>';
+      const keepFocus = findDom?.contains(document.activeElement);
+      const view = new CM.EditorView({ state: tab.state, parent: body.firstChild });
+      editor = { view, tab };
+      view.contentDOM.setAttribute('aria-label', tab.path);
+      syncConfig(view, tab);
+      // barra di ricerca: aperta o chiusa per tutte le schede, con la stessa ricerca
+      if (find.open !== CM.searchPanelOpen(view.state)) (find.open ? CM.openSearchPanel : CM.closeSearchPanel)(view);
+      if (find.open) applyQuery();
+      const [top, left] = tab.scroll || [0, 0];
+      view.scrollDOM.scrollTop = top; view.scrollDOM.scrollLeft = left;
+      requestAnimationFrame(() => { if (editor?.view === view && !tab.pendingPos) { view.scrollDOM.scrollTop = top; view.scrollDOM.scrollLeft = left; } });
+      if (keepFocus) findDom?.querySelector('[data-find-input="q"]')?.focus();
+      else view.focus();
+      applyPending();
       renderStatus();
-    }
-    // modifica che resta nella cronologia di annulla del browser
-    function insertText(text) {
-      const { ta } = editor;
-      const done = text ? document.execCommand('insertText', false, text) : ta.selectionStart === ta.selectionEnd || document.execCommand('delete');
-      if (!done) ta.setRangeText(text, ta.selectionStart, ta.selectionEnd, 'end');
-      changed();
+      ensureHead(tab);
+      computeChanges();
     }
 
-    $(ctx.root, 'body').addEventListener('input', e => { if (editor && e.target === editor.ta) changed(); });
-    $(ctx.root, 'body').addEventListener('scroll', e => { if (editor && e.target === editor.ta) syncScroll(); }, true);
-    $(ctx.root, 'body').addEventListener('keyup', e => { if (editor && e.target === editor.ta) renderStatus(); });
-    $(ctx.root, 'body').addEventListener('click', e => { if (editor && e.target === editor.ta) renderStatus(); });
-    $(ctx.root, 'body').addEventListener('keydown', e => {
-      if (!editor || e.target !== editor.ta) return;
-      const { ta, tab } = editor;
-      const mod = e.ctrlKey || e.metaKey;
-      // Ctrl/⌘+D: la parola, poi la volta successiva dello stesso testo
-      if (mod && !e.shiftKey && !e.altKey && e.code === 'KeyD') {
-        e.preventDefault();
-        const r = nextOccurrence(ta.value, ta.selectionStart, ta.selectionEnd);
-        if (r) { ta.setSelectionRange(r[0], r[1]); reveal(r[0]); renderStatus(); }
-        return;
+    // ogni modifica o spostamento nella vista
+    let statusQueued = false;
+    function queueStatus() {
+      if (statusQueued) return;
+      statusQueued = true;
+      requestAnimationFrame(() => { statusQueued = false; renderStatus(); });
+    }
+    function onUpdate(u) {
+      if (!editor || u.view !== editor.view) return;
+      const { tab } = editor;
+      if (u.docChanged) {
+        const was = tab.wasDirty ?? false;
+        const now = !u.state.doc.eq(tab.savedDoc);
+        tab.wasDirty = now;
+        if (now !== was) { renderTabs(); renderTree(); }
+        scheduleChanges();
       }
-      // Ctrl/⌘+Maiusc+\: alla parentesi corrispondente
-      if (mod && e.shiftKey && !e.altKey && (e.code === 'Backslash' || e.key === '\\' || e.key === '|')) { e.preventDefault(); jumpBracket(); return; }
-      if (ta.readOnly) return;
-      const lineOp = r => {
-        if (!r) return;
-        ta.setSelectionRange(r.from, r.to);
-        insertText(r.text);
-        ta.setSelectionRange(r.sel[0], r.sel[1]);
-        reveal(r.sel[1]);
-        renderStatus();
-      };
-      // Alt+↑/↓ sposta le righe, Maiusc+Alt+↑/↓ le copia
-      if (e.altKey && !mod && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
-        e.preventDefault();
-        const dir = e.key === 'ArrowUp' ? -1 : 1;
-        lineOp((e.shiftKey ? duplicateLines : moveLines)(ta.value, ta.selectionStart, ta.selectionEnd, dir));
-        return;
-      }
-      // Ctrl/⌘+Maiusc+K: elimina le righe
-      if (mod && e.shiftKey && !e.altKey && e.code === 'KeyK') { e.preventDefault(); lineOp(deleteLines(ta.value, ta.selectionStart, ta.selectionEnd)); return; }
-      if (e.key === 'Tab' && !e.ctrlKey && !e.metaKey && !e.altKey) {
-        e.preventDefault();
-        const unit = tab.indent || '  ';
-        const { selectionStart: s, selectionEnd: en, value } = ta;
-        const lineStart = value.lastIndexOf('\n', s - 1) + 1;
-        if (!e.shiftKey && s === en) { insertText(unit); return; }
-        // più righe selezionate (o Maiusc+Tab): rientro aggiunto o tolto a ogni riga
-        const end = en > s && value[en - 1] === '\n' ? en - 1 : en;
-        const block = value.slice(lineStart, end);
-        const next = block.split('\n').map(l => (e.shiftKey ? l.replace(new RegExp(`^(\\t| {1,${unit === '\t' ? 4 : unit.length}})`), '') : unit + l)).join('\n');
-        ta.setSelectionRange(lineStart, end);
-        insertText(next);
-        ta.setSelectionRange(lineStart, lineStart + next.length);
-        return;
-      }
-      // a capo con lo stesso rientro della riga; tra due parentesi la riga in mezzo rientra di più
-      if (e.key === 'Enter' && !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey && !e.isComposing) {
-        const { selectionStart: s, selectionEnd: en, value } = ta;
-        const lineStart = value.lastIndexOf('\n', s - 1) + 1;
-        const lead = /^[ \t]*/.exec(value.slice(lineStart, s))[0];
-        const open = value[s - 1], close = value[en];
-        if (s === en && PAIRS[open] && PAIRS[open] !== open && close === PAIRS[open]) {
-          e.preventDefault();
-          const unit = tab.indent || '  ';
-          insertText(`\n${lead}${unit}\n${lead}`);
-          const at = s + 1 + lead.length + unit.length;
-          ta.setSelectionRange(at, at);
-          return;
-        }
-        if (!lead) return;
-        e.preventDefault();
-        insertText(`\n${lead}`);
-        return;
-      }
-      // Ctrl/⌘+/ (anche Maiusc+7 della tastiera italiana): commenta o decommenta le righe
-      if ((e.ctrlKey || e.metaKey) && !e.altKey && (e.key === '/' || e.code === 'Slash' || e.code === 'NumpadDivide')) {
-        e.preventDefault();
-        const r = toggleComment(ta.value, ta.selectionStart, ta.selectionEnd, tab.lang);
-        if (!r) return;
-        ta.setSelectionRange(r.from, r.to);
-        insertText(r.text);
-        ta.setSelectionRange(r.from, r.from + r.text.length);
-        return;
-      }
-      if (e.ctrlKey || e.metaKey || e.altKey || e.isComposing) return;
-      // parentesi e virgolette: chiusura aggiunta, saltata se c'è già, intorno alla selezione
-      if (e.key.length === 1 && (PAIRS[e.key] || [')', ']', '}'].includes(e.key))) {
-        const { selectionStart: s, selectionEnd: en, value } = ta;
-        if (s !== en && PAIRS[e.key]) {
-          e.preventDefault();
-          const inner = value.slice(s, en);
-          insertText(e.key + inner + PAIRS[e.key]);
-          ta.setSelectionRange(s + 1, s + 1 + inner.length);
-          return;
-        }
-        const act = s === en ? pairAction(e.key, value.slice(Math.max(0, s - 1), s), value.slice(s, s + 1)) : null;
-        if (act === 'skip') { e.preventDefault(); ta.setSelectionRange(s + 1, s + 1); renderStatus(); return; }
-        if (act === 'pair') { e.preventDefault(); insertText(e.key + PAIRS[e.key]); ta.setSelectionRange(s + 1, s + 1); return; }
-      }
-      // Backspace tra due parentesi vuote: via entrambe
-      if (e.key === 'Backspace') {
-        const { selectionStart: s, selectionEnd: en, value } = ta;
-        if (s === en && s > 0 && PAIRS[value[s - 1]] && value[s] === PAIRS[value[s - 1]]) {
-          e.preventDefault();
-          ta.setSelectionRange(s - 1, s + 1);
-          insertText('');
-        }
-      }
-    });
+      if (u.docChanged || u.selectionSet) { queueStatus(); if (find.open) queueFindCount(); }
+      else if (u.transactions.some(tr => tr.effects.length)) { queueStatus(); if (find.open) queueFindCount(); }
+    }
 
-    // Scorciatoie, solo con la sezione visibile e nessuna finestra aperta sopra
+    // posizione chiesta da openFile, appena il testo è a vista
+    function applyPending() {
+      const tab = editor?.tab;
+      if (!tab?.pendingPos) return;
+      const { line, column = 1, length = 0 } = tab.pendingPos;
+      delete tab.pendingPos;
+      goTo(line, column, length);
+    }
+    // riga e colonna (da 1) → selezione al centro della vista
+    function goTo(line, column = 1, length = 0) {
+      if (!editor) return;
+      const { view } = editor;
+      const doc = view.state.doc;
+      const l = doc.line(Math.min(Math.max(1, line | 0), doc.lines));
+      const at = Math.min(l.from + Math.max(0, (column | 0) - 1), l.to);
+      view.dispatch({ selection: { anchor: at, head: Math.min(at + length, doc.length) }, effects: CM.EditorView.scrollIntoView(at, { y: 'center' }) });
+      view.focus();
+    }
+
+    // Scorciatoie, solo con la sezione visibile e nessuna finestra aperta sopra (quelle del testo
+    // sono di CodeMirror: righe, commenti, rientri, parentesi, cursori multipli, ripiegamento)
     const modalOpen = () => !!document.getElementById('modalOverlay')?.classList.contains('open');
+    const isMac = /Mac|iPhone|iPad/.test(navigator.platform);
     const onKey = e => {
       if (!ctx.isActive() || locked || modalOpen()) return;
       const mod = e.ctrlKey || e.metaKey;
       const tab = tabs[current];
-      const text = tab?.kind === 'text';
+      const text = tab?.kind === 'text' && !!editor;
       const k = e.code;
       if (e.key === 'F3' && find.open) { e.preventDefault(); findStep(e.shiftKey ? -1 : 1); return; }
       if (e.shiftKey && e.altKey && !mod && k === 'KeyF') { if (text) { e.preventDefault(); formatTab(tab); } return; }
       if (!mod) return;
-      if (k === 'KeyS' && !e.altKey && !e.shiftKey) { if (text) { e.preventDefault(); save(tab); } return; }
+      if (k === 'KeyS' && !e.altKey && !e.shiftKey) { if (tab?.kind === 'text') { e.preventDefault(); save(tab); } return; }
       if (k === 'KeyP' && !e.altKey && !e.shiftKey) { e.preventDefault(); quickOpen(); return; }
       if (k === 'KeyF' && e.shiftKey && !e.altKey) { e.preventDefault(); openSearch(); return; }
       if (k === 'KeyF' && e.altKey && !e.shiftKey) { if (text) { e.preventDefault(); openFind(true); } return; }
       if (k === 'KeyF' && !e.altKey && !e.shiftKey) { if (text) { e.preventDefault(); openFind(false); } return; }
-      if (k === 'KeyH' && e.ctrlKey && !e.metaKey && !e.altKey) { if (text) { e.preventDefault(); openFind(true); } return; }
+      if (k === 'KeyH' && e.ctrlKey && !e.metaKey && !e.altKey && !isMac) { if (text) { e.preventDefault(); openFind(true); } return; }
       if (k === 'KeyG' && e.ctrlKey && !e.altKey && !e.shiftKey) { if (text) { e.preventDefault(); goToLine(); } }
     };
     document.addEventListener('keydown', onKey);
@@ -1126,10 +1014,14 @@ export default {
     async function save(tab, force = false) {
       if (tab.saving || !tab.writable) return false;
       tab.saving = true;
-      const content = tab.content;
+      const st = stateOf(tab);
+      const doc = st ? st.doc : null;
+      const content = diskText(tab);
       try {
         const r = await api.write({ path: tab.path, content, mtime: tab.mtime, ...(force ? { force: true } : {}) });
-        tab.saved = content; tab.mtime = r.mtime; tab.size = r.size;
+        if (doc) tab.savedDoc = doc;
+        tab.wasDirty = !!stateOf(tab) && !stateOf(tab).doc.eq(tab.savedDoc);
+        tab.mtime = r.mtime; tab.size = r.size;
         toast(t('editor.saved', { file: baseName(tab.path) }), 'success');
         loadGit();
       } catch (e) {
@@ -1174,46 +1066,61 @@ export default {
       ctx.open('git', { project: projectId, file });
     }
 
-    // ---- cerca e sostituisci nel file ----
+    // ---- cerca e sostituisci nel file: la ricerca di CodeMirror con la barra di Kelbo ----
 
-    const find = { open: false, replace: false, q: '', r: '', regex: false, matchCase: false, word: false, matches: [], index: -1, error: null, dirty: true };
-    const findEl = () => $(ctx.root, 'find');
-
-    function computeFind() {
-      if (!editor || !find.open) { find.matches = []; find.index = -1; return; }
-      const r = findMatches(editor.tab.content, find.q, find);
-      find.matches = r.matches; find.error = r.error || null; find.dirty = false;
-      // il risultato corrente: il primo dal cursore in poi
-      const at = editor.ta.selectionStart;
-      find.index = find.matches.findIndex(([a]) => a >= at);
-      if (find.index < 0) find.index = find.matches.length ? 0 : -1;
-    }
-    function paintMarks() {
+    const find = { open: false, replace: false, q: '', r: '', regex: false, matchCase: false, word: false };
+    let findDom = null;           // la barra, dentro la vista (pannello in alto)
+    const query = () => new CM.SearchQuery({ search: find.q, replace: find.r, regexp: find.regex, caseSensitive: find.matchCase, wholeWord: find.word });
+    function applyQuery() {
       if (!editor) return;
-      if (!find.open || !find.q) { editor.marks.innerHTML = ''; return; }
-      if (find.dirty) {
-        const keep = find.matches[find.index];
-        computeFind();
-        if (keep) { const i = find.matches.findIndex(([a]) => a >= keep[0]); if (i >= 0) find.index = i; }
-        renderFindCount();
-      }
-      const text = editor.tab.content;
-      let html = '', last = 0;
-      find.matches.forEach(([a, b], i) => {
-        html += `${esc(text.slice(last, a))}<mark class="${i === find.index ? 'cur' : ''}">${esc(text.slice(a, b))}</mark>`;
-        last = b;
+      editor.view.dispatch({ effects: CM.setSearchQuery.of(query()) });
+    }
+    function createFindPanel() {
+      const dom = document.createElement('div');
+      dom.className = 'ed-find';
+      findDom = dom;
+      renderFind();
+      dom.addEventListener('input', e => {
+        const k = e.target.dataset.findInput;
+        if (!k) return;
+        find[k] = e.target.value;
+        applyQuery();
+        // mentre si scrive: il primo risultato dal punto in cui si era
+        if (k === 'q' && editor && find.q) {
+          const { view } = editor;
+          view.dispatch({ selection: { anchor: view.state.selection.main.from } });
+          CM.findNext(view);
+        }
       });
-      editor.marks.innerHTML = `${html}${esc(text.slice(last))}\n`;
+      dom.addEventListener('click', e => {
+        const o = e.target.closest('[data-fopt]')?.dataset.fopt;
+        if (o) { find[o] = !find[o]; applyQuery(); renderFind(); dom.querySelector('[data-find-input="q"]')?.focus(); return; }
+        const a = e.target.closest('[data-find]')?.dataset.find;
+        if (a === 'toggle-replace') { find.replace = !find.replace; renderFind(); dom.querySelector(`[data-find-input="${find.replace ? 'r' : 'q'}"]`)?.focus(); }
+        else if (a === 'next') findStep(1);
+        else if (a === 'prev') findStep(-1);
+        else if (a === 'close') closeFind();
+        else if (a === 'replace') replaceOne();
+        else if (a === 'replace-all') replaceAll();
+      });
+      dom.addEventListener('keydown', e => {
+        const k = e.target.dataset?.findInput;
+        if (e.key === 'Escape') { e.preventDefault(); closeFind(); return; }
+        if (e.key !== 'Enter' || !k) return;
+        e.preventDefault();
+        if (k === 'r') { if ((e.ctrlKey || e.metaKey) && e.altKey) replaceAll(); else replaceOne(); }
+        else findStep(e.shiftKey ? -1 : 1);
+      });
+      return { dom, top: true, destroy: () => { if (findDom === dom) findDom = null; } };
     }
     function renderFind() {
-      const el = findEl();
-      el.hidden = !find.open || locked;
-      if (el.hidden) return;
+      const el = findDom;
+      if (!el) return;
       const opt = (k, ic) => `<button type="button" class="ed-opt" data-fopt="${k}" aria-pressed="${find[k]}" title="${esc(t(`find.${k}`))}" aria-label="${esc(t(`find.${k}`))}">${icon(ic)}</button>`;
       const btn = (a, ic, key) => `<button type="button" class="ed-opt" data-find="${a}" title="${esc(t(key))}" aria-label="${esc(t(key))}">${icon(ic)}</button>`;
       el.innerHTML = `<div class="ed-find-row">
           <button type="button" class="ed-opt" data-find="toggle-replace" aria-expanded="${find.replace}" title="${esc(t('find.toggleReplace'))}" aria-label="${esc(t('find.toggleReplace'))}">${icon(find.replace ? 'chevron-down' : 'chevron-right')}</button>
-          <input class="form-input" data-find-input="q" value="${esc(find.q)}" placeholder="${esc(t('find.placeholder'))}" aria-label="${esc(t('find.placeholder'))}" spellcheck="false" autocomplete="off">
+          <input class="form-input" data-find-input="q" main-field="true" value="${esc(find.q)}" placeholder="${esc(t('find.placeholder'))}" aria-label="${esc(t('find.placeholder'))}" spellcheck="false" autocomplete="off">
           ${opt('matchCase', 'case-sensitive')}${opt('word', 'whole-word')}${opt('regex', 'regex')}
           <span class="ed-find-count" data-role="find-count"></span>
           ${btn('prev', 'arrow-up', 'find.prev')}${btn('next', 'arrow-down', 'find.next')}${btn('close', 'x', 'find.close')}
@@ -1225,120 +1132,75 @@ export default {
         </div>` : ''}`;
       renderFindCount();
     }
+    // quanti risultati e quale è selezionato
+    function countMatches() {
+      const st = editor.view.state;
+      const q = CM.getSearchQuery(st);
+      if (!q.search) return { count: 0, index: -1 };
+      if (!q.valid) return { error: true };
+      const sel = st.selection.main;
+      let count = 0, index = -1;
+      const cur = q.getCursor(st);
+      for (let r = cur.next(); !r.done; r = cur.next()) {
+        if (r.value.from === sel.from && r.value.to === sel.to) index = count;
+        if (++count >= FIND_MAX) break;
+      }
+      return { count, index };
+    }
+    let findCountQueued = false;
+    function queueFindCount() {
+      if (findCountQueued) return;
+      findCountQueued = true;
+      requestAnimationFrame(() => { findCountQueued = false; renderFindCount(); });
+    }
     function renderFindCount() {
-      const el = ctx.root.querySelector('[data-role="find-count"]');
-      if (!el) return;
-      el.classList.toggle('ed-find-none', !!find.q && !find.matches.length);
-      el.textContent = find.error ? t('find.badRegex') : !find.q ? '' : find.matches.length
-        ? t('find.count', { index: fmt.number(find.index + 1), count: fmt.number(find.matches.length) }) + (find.matches.length >= FIND_MAX ? '+' : '')
+      const el = findDom?.querySelector('[data-role="find-count"]');
+      if (!el || !editor) return;
+      const r = countMatches();
+      el.classList.toggle('ed-find-none', !!find.q && (r.error || !r.count));
+      el.textContent = r.error ? t('find.badRegex') : !find.q ? '' : r.count
+        ? (r.index >= 0 ? t('find.count', { index: fmt.number(r.index + 1), count: fmt.number(r.count) }) : t('find.total', { count: r.count })) + (r.count >= FIND_MAX ? '+' : '')
         : t('find.none');
-      el.title = find.error || '';
     }
     function openFind(withReplace) {
       if (!editor) return;
-      const { ta } = editor;
-      const sel = ta.value.slice(ta.selectionStart, ta.selectionEnd);
+      const { view } = editor;
+      const m = view.state.selection.main;
+      const sel = view.state.sliceDoc(m.from, m.to);
       if (sel && !sel.includes('\n')) find.q = sel;
       find.open = true;
       if (withReplace) find.replace = true;
-      find.dirty = true;
+      if (!CM.searchPanelOpen(view.state)) CM.openSearchPanel(view);
+      applyQuery();
       renderFind();
-      paintMarks();
-      const input = findEl().querySelector(`[data-find-input="${withReplace && find.q ? 'r' : 'q'}"]`);
+      const input = findDom?.querySelector(`[data-find-input="${withReplace && find.q ? 'r' : 'q'}"]`);
       input?.focus(); input?.select();
     }
     function closeFind() {
       find.open = false;
-      renderFind();
-      paintMarks();
-      editor?.ta.focus({ preventScroll: true });
+      if (editor) { CM.closeSearchPanel(editor.view); editor.view.focus(); }
     }
-    // al risultato successivo (+1) o precedente (-1), selezionato e mostrato
     function findStep(dir) {
-      if (!editor) return;
-      if (find.dirty) computeFind();
-      if (!find.matches.length) { renderFindCount(); return; }
-      find.index = (find.index + dir + find.matches.length) % find.matches.length;
-      showMatch();
-    }
-    function showMatch() {
-      const m = find.matches[find.index];
-      if (!m || !editor) return;
-      editor.ta.setSelectionRange(m[0], m[1]);
-      reveal(m[0]);
-      paintMarks();
-      renderFindCount();
-      renderStatus();
+      if (!editor || !find.q) return;
+      (dir > 0 ? CM.findNext : CM.findPrevious)(editor.view);
     }
     function replaceOne() {
-      if (!editor || editor.ta.readOnly) return;
-      if (find.dirty) computeFind();
-      const m = find.matches[find.index];
-      if (!m) return;
-      const { ta } = editor;
-      const keep = document.activeElement;
-      ta.focus({ preventScroll: true });
-      ta.setSelectionRange(m[0], m[1]);
-      const repl = replacement(ta.value.slice(m[0], m[1]), find.q, find.r, find);
-      insertText(repl); // annullabile
-      computeFind();
-      find.index = find.matches.findIndex(([a]) => a >= m[0] + repl.length);
-      if (find.index < 0) find.index = find.matches.length ? 0 : -1;
-      keep?.focus?.();
-      showMatch();
-      paintMarks(); renderFindCount();
+      if (!editor || !editor.tab.writable || !find.q) return;
+      CM.replaceNext(editor.view);
     }
     function replaceAll() {
-      if (!editor || editor.ta.readOnly) return;
-      if (find.dirty) computeFind();
-      const n = find.matches.length;
-      if (!n) return;
-      const { ta } = editor;
-      const text = ta.value;
-      let out = '', last = 0;
-      for (const [a, b] of find.matches) { out += text.slice(last, a) + replacement(text.slice(a, b), find.q, find.r, find); last = b; }
-      out += text.slice(last);
-      const keep = document.activeElement;
-      ta.focus({ preventScroll: true });
-      ta.setSelectionRange(0, text.length);
-      insertText(out); // un solo passo di annulla
-      ta.setSelectionRange(0, 0);
-      keep?.focus?.();
-      find.dirty = true;
-      paintMarks();
-      toast(t('find.replaced', { count: n }), 'success');
+      if (!editor || !editor.tab.writable || !find.q) return;
+      const { count } = countMatches();
+      if (!count) return;
+      CM.replaceAll(editor.view); // un solo passo di annulla
+      toast(t('find.replaced', { count }), 'success');
     }
-    findEl().addEventListener('input', e => {
-      const k = e.target.dataset.findInput;
-      if (!k) return;
-      find[k] = e.target.value;
-      if (k === 'q') { find.dirty = true; paintMarks(); if (find.matches.length) showMatch(); }
-    });
-    findEl().addEventListener('click', e => {
-      const o = e.target.closest('[data-fopt]')?.dataset.fopt;
-      if (o) { find[o] = !find[o]; find.dirty = true; renderFind(); paintMarks(); findEl().querySelector('[data-find-input="q"]')?.focus(); return; }
-      const a = e.target.closest('[data-find]')?.dataset.find;
-      if (a === 'toggle-replace') { find.replace = !find.replace; renderFind(); findEl().querySelector(`[data-find-input="${find.replace ? 'r' : 'q'}"]`)?.focus(); }
-      else if (a === 'next') findStep(1);
-      else if (a === 'prev') findStep(-1);
-      else if (a === 'close') closeFind();
-      else if (a === 'replace') replaceOne();
-      else if (a === 'replace-all') replaceAll();
-    });
-    findEl().addEventListener('keydown', e => {
-      const k = e.target.dataset?.findInput;
-      if (e.key === 'Escape') { e.preventDefault(); closeFind(); return; }
-      if (e.key !== 'Enter' || !k) return;
-      e.preventDefault();
-      if (k === 'r') { if ((e.ctrlKey || e.metaKey) && e.altKey) replaceAll(); else replaceOne(); }
-      else findStep(e.shiftKey ? -1 : 1);
-    });
 
     // ---- vai alla riga ----
 
     async function goToLine() {
       if (!editor) return;
-      const lines = editor.ta.value.split('\n').length;
+      const lines = editor.view.state.doc.lines;
       const v = await askName(t('goto.title'), '', t('goto.go'), { placeholder: t('goto.placeholder', { count: fmt.number(lines) }), selectAll: true });
       const m = /^\s*(\d+)\s*(?:[:,]\s*(\d+))?\s*$/.exec(v || '');
       if (m && editor) goTo(Number(m[1]), Number(m[2]) || 1);
@@ -1349,20 +1211,18 @@ export default {
     async function formatTab(tab) {
       if (!tab.formatter || !tab.writable || tab.formatting) return;
       tab.formatting = true;
+      const before = textOf(tab);
       let r;
-      try { r = await api.format({ path: tab.path, content: tab.content }); }
+      try { r = await api.format({ path: tab.path, content: diskText(tab, before) }); }
       catch (e) { tab.formatting = false; if (!e.vault) toast(e.message, 'error'); return; }
       tab.formatting = false;
-      if (r.content === tab.content) { toast(t('format.unchanged'), 'info'); return; }
-      if (tabs[current] !== tab || !editor) { tab.content = r.content; renderTabs(); renderTree(); return; }
-      const { ta } = editor;
-      const line = ta.value.slice(0, ta.selectionStart).split('\n').length;
-      const top = ta.scrollTop;
-      ta.focus({ preventScroll: true });
-      ta.setSelectionRange(0, ta.value.length);
-      insertText(r.content); // annullabile
-      goTo(Math.min(line, r.content.split('\n').length), 1);
-      ta.scrollTop = top; syncScroll();
+      const after = r.content.replace(/\r\n/g, '\n');
+      if (after === before) { toast(t('format.unchanged'), 'info'); return; }
+      const st = stateOf(tab);
+      if (!st || st.doc.toString() !== before) return; // cambiato nel frattempo: niente
+      const change = minimalChange(before, after);
+      if (editor?.tab === tab) { editor.view.dispatch({ changes: change, userEvent: 'input.format' }); editor.view.focus(); }
+      else { tab.state = st.update({ changes: change }).state; renderTabs(); renderTree(); }
       toast(t('format.done', { version: r.prettier || '' }), 'success');
     }
 
@@ -1442,7 +1302,8 @@ export default {
     }
     function openSearch() {
       if (locked || !projectId) return;
-      const sel = editor ? editor.ta.value.slice(editor.ta.selectionStart, editor.ta.selectionEnd) : '';
+      const m = editor?.view.state.selection.main;
+      const sel = m ? editor.view.state.sliceDoc(m.from, m.to) : '';
       if (sel && !sel.includes('\n') && sel.length <= 200) searchForm.q.value = sel;
       toggleSearch(true);
     }
@@ -1491,45 +1352,56 @@ export default {
       openFile(h.path, { line: h.line, column: h.column, length: h.length });
     });
 
+
     // ---- scorciatoie ----
 
     function showKeys() {
-      const mac = /Mac|iPhone|iPad/.test(navigator.platform);
-      const m = mac ? '⌘' : 'Ctrl';
+      const m = isMac ? '⌘' : 'Ctrl';
       const rows = [
         [`${m}+S`, t('keys.save')], [`${m}+P`, t('keys.quickOpen')], [`${m}+F`, t('keys.find')],
-        [mac ? '⌥⌘F' : 'Ctrl+H', t('keys.replace')], ['F3 / Shift+F3', t('keys.next')], [`${m}+Shift+F`, t('keys.search')],
+        [isMac ? '⌥⌘F' : 'Ctrl+H', t('keys.replace')], ['F3 / Shift+F3', t('keys.next')], [`${m}+Shift+F`, t('keys.search')],
         ['Ctrl+G', t('keys.goto')], [`${m}+/`, t('keys.comment')], ['Shift+Alt+F', t('keys.format')],
-        ['Tab / Shift+Tab', t('keys.indent')], [mac ? '⌥↑ / ⌥↓' : 'Alt+↑ / Alt+↓', t('keys.moveLines')],
-        [mac ? '⇧⌥↑ / ⇧⌥↓' : 'Shift+Alt+↑ / ↓', t('keys.duplicateLines')], [`${m}+Shift+K`, t('keys.deleteLines')],
-        [`${m}+D`, t('keys.selectNext')], [`${m}+Shift+\\`, t('keys.bracket')],
+        ['Tab / Shift+Tab', t('keys.indent')], [isMac ? '⌥↑ / ⌥↓' : 'Alt+↑ / Alt+↓', t('keys.moveLines')],
+        [isMac ? '⇧⌥↑ / ⇧⌥↓' : 'Shift+Alt+↑ / ↓', t('keys.duplicateLines')], [`${m}+Shift+K`, t('keys.deleteLines')],
+        [`${m}+D`, t('keys.selectNext')], [isMac ? '⌘+click' : 'Alt+click', t('keys.addCursor')],
+        [isMac ? '⌥+drag' : 'Alt+drag', t('keys.rectSelect')], ['Ctrl+Space', t('keys.complete')],
+        [isMac ? '⌥⌘[ / ⌥⌘]' : 'Ctrl+Shift+[ / ]', t('keys.fold')], [`${m}+Shift+\\`, t('keys.bracket')],
+        [`${m}+Shift+M / F8`, t('keys.problems')], [`${m}+Z / ${m}+Shift+Z`, t('keys.undo')],
       ];
       ctx.ui.openModal(t('keys.title'), `<table class="ed-keys">${rows.map(([k, v]) => `<tr><td><kbd>${esc(k)}</kbd></td><td>${esc(v)}</td></tr>`).join('')}</table>`,
         `<button class="btn btn-ghost" onclick="UI.closeModal()">${esc(ctx.ui.t('core.action.close'))}</button>`);
     }
 
     function renderStatus() {
-      paintBrackets();
       const el = $(ctx.root, 'status');
       const tab = tabs[current];
       if (locked) { el.innerHTML = ''; return; }
       if (!tab || tab.kind !== 'text') { el.innerHTML = tab ? `<span class="ed-status-path">${esc(tab.path)}</span>` : ''; return; }
-      let pos = '';
-      if (editor) {
-        const before = editor.ta.value.slice(0, editor.ta.selectionStart);
-        const line = before.split('\n').length;
-        const column = before.length - before.lastIndexOf('\n');
-        pos = t('editor.position', { line: fmt.number(line), column: fmt.number(column) });
+      const st = stateOf(tab);
+      let pos = '', lines = '', problems = '';
+      if (st) {
+        const sel = st.selection;
+        const head = sel.main.head;
+        const line = st.doc.lineAt(head);
+        pos = t('editor.position', { line: fmt.number(line.number), column: fmt.number(head - line.from + 1) });
+        if (sel.ranges.length > 1) pos += ` · ${t('editor.cursors', { count: sel.ranges.length })}`;
+        lines = t('editor.lines', { count: fmt.number(st.doc.lines) });
+        if (tab.linter && editor?.tab === tab) {
+          const n = CM.diagnosticCount(st);
+          const title = tab.lintError ? t('lint.failed', { error: tab.lintError }) : t('lint.title', { version: tab.lintVersion || '' });
+          problems = `<button class="btn btn-ghost btn-sm ed-lint ${tab.lintError ? 'ed-lint-err' : n ? 'ed-lint-some' : ''}" data-ed="lint" title="${esc(title)}">${icon(tab.lintError ? 'triangle-alert' : n ? 'circle-alert' : 'circle-check')} ${esc(tab.lintError ? t('lint.error') : t('lint.count', { count: n }))}</button>`;
+        }
       }
-      const lang = tab.lang && hljs?.getLanguage(tab.lang)?.name;
+      const lang = LANG_NAMES[tab.lang];
       const gs = gitOf(tab.path, false);
       el.innerHTML = `<span class="ed-status-path">${esc(tab.path)}</span>
         ${gs ? `<span class="ed-git-badge ed-git-${gs}">${esc(t(`git.${gs}`))}</span>` : ''}
         ${tab.writable ? '' : `<span class="ed-badge" title="${esc(t('editor.readOnlyTitle'))}">${icon('lock')} ${esc(t('editor.readOnly'))}</span>`}
         <span class="ed-status-sep"></span>
+        ${problems}
         <span>${esc(pos)}</span>
-        <span>${esc(t('editor.lines', { count: fmt.number(tab.content.split('\n').length) }))}</span>
-        <span>${esc(lang || t('editor.plain'))}${tab.content.length > HIGHLIGHT_MAX && tab.lang ? ` · ${esc(t('editor.noHighlight'))}` : ''}</span>
+        <span>${esc(lines)}</span>
+        <span>${esc(lang || t('editor.plain'))}</span>
         ${canDiff(tab.path) ? `<button class="btn btn-ghost btn-sm" data-ed="diff" title="${esc(t('diff.title'))}">${icon('git-compare')} ${esc(t('diff.button'))}</button>` : ''}
         ${tab.formatter && tab.writable ? `<button class="btn btn-ghost btn-sm" data-ed="format" title="${esc(t('format.title'))}">${icon('wand-sparkles')} ${esc(t('format.button'))}</button>` : ''}
         <button class="btn btn-ghost btn-sm" data-ed="keys" title="${esc(t('keys.title'))}" aria-label="${esc(t('keys.title'))}">${icon('keyboard')}</button>
@@ -1545,6 +1417,10 @@ export default {
       else if (a === 'diff') openDiff(tab.path);
       else if (a === 'format') formatTab(tab);
       else if (a === 'keys') showKeys();
+      else if (a === 'lint' && editor) {
+        if (tab.lintError) toast(t('lint.failed', { error: tab.lintError }), 'error');
+        else CM.openLintPanel(editor.view);
+      }
     });
 
     renderTabs();
@@ -1554,7 +1430,7 @@ export default {
 
     // stato git ripreso quando si torna nella sezione e ogni 15 s mentre è visibile
     const gitTimer = setInterval(() => { if (ctx.isActive() && document.visibilityState === 'visible') loadGit(); }, 15000);
-    this.show = () => { if (locked) { unlock(); return; } loadGit(); if (editor) editor.ta.focus({ preventScroll: true }); };
+    this.show = () => { if (locked) { unlock(); return; } loadGit(); if (editor) { editor.view.requestMeasure(); editor.view.focus(); } };
     ctx.root.addEventListener('click', e => { if (e.target.closest('[data-unlock]')) unlock(); });
     ctx.sidebar.addEventListener('click', e => { if (e.target.closest('[data-unlock]')) unlock(); });
     this.hide = () => { keepEditorState(); persistTabs(); };
@@ -1586,13 +1462,14 @@ export default {
       catch (e) { if (!e.vault) toast(e.message, 'error'); return; }
       ctx.open('editor', { project: r.project, path: r.path, ...(line ? { line, column } : {}) });
     }
-    this.languageChanged = () => { keepEditorState(); renderTree(); renderTabs(); renderEditor(); renderFind(); renderResults(); };
+    this.languageChanged = () => { langStamp++; keepEditorState(); renderTree(); renderTabs(); renderEditor(); renderFind(); renderResults(); };
     this.unmount = () => {
       dropPathAction?.();
       clearInterval(gitTimer);
+      clearTimeout(changesTimer);
+      editor?.view.destroy();
       document.removeEventListener('keydown', onKey);
       window.removeEventListener('beforeunload', onUnload);
     };
-    void hljsReady;
   },
 };

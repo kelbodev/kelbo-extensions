@@ -38,7 +38,6 @@
   },
   "editor.position": "Line {line}, column {column}",
   "editor.plain": "Text",
-  "editor.noHighlight": "large file: no colors",
   "editor.confirmClose": "{file} has unsaved changes.",
   "editor.confirmLeave": {
     "one": "There is one file with unsaved changes in this project:",
@@ -161,5 +160,40 @@
   "errors.bad_regex": "Invalid regular expression: {error}",
   "errors.not_located": "{path} is not a file of a project",
   "errors.no_prettier": "Prettier is not installed in the project (node_modules/prettier)",
-  "errors.format_failed": "Prettier did not format the file: {error}"
+  "errors.format_failed": "Prettier did not format the file: {error}",
+  "editor.cmFailed": "The editor did not load: reload the page",
+  "editor.cursors": {
+    "one": "{count} cursor",
+    "other": "{count} cursors"
+  },
+  "find.total": {
+    "one": "{count} match",
+    "other": "{count} matches"
+  },
+  "keys.addCursor": "Add a cursor",
+  "keys.rectSelect": "Rectangular selection",
+  "keys.complete": "Completion suggestions",
+  "keys.fold": "Fold or unfold the block",
+  "keys.problems": "ESLint problems: list, next",
+  "keys.undo": "Undo, redo (per tab)",
+  "lint.title": "Problems found by ESLint {version} with the project configuration",
+  "lint.count": {
+    "one": "{count} problem",
+    "other": "{count} problems"
+  },
+  "lint.error": "ESLint: error",
+  "lint.failed": "ESLint did not check the file: {error}",
+  "cm.foldLine": "Fold line",
+  "cm.unfoldLine": "Unfold line",
+  "cm.foldedLines": "Folded lines",
+  "cm.unfoldedLines": "Unfolded lines",
+  "cm.foldedCode": "folded code",
+  "cm.unfold": "unfold",
+  "cm.completions": "Completions",
+  "cm.diagnostics": "Problems",
+  "cm.noDiagnostics": "No problems",
+  "cm.close": "close",
+  "cm.controlCharacter": "Control character",
+  "cm.selectionDeleted": "Selection deleted",
+  "errors.no_eslint": "ESLint is not installed in the project (node_modules/eslint) or does not check this kind of file"
 }

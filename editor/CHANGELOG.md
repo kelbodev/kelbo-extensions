@@ -4,6 +4,21 @@ All notable changes to the `editor` extension. The format follows [Keep a Change
 
 ## [Unreleased]
 
+### Changed
+- **The editor is now CodeMirror 6** instead of a text area with highlight.js on top. Everything that was there stays (tabs, find and replace, go to line, comments, brackets, line operations, Prettier, changed lines in the margin with *Restore as in the commit*, tabs restored, links from the outputs and the Git section, master password), with CodeMirror's own editing underneath: undo and redo **per tab**, kept while you switch tabs; large files highlighted and fast (no more 300 KB limit, only the visible part is drawn); better indentation for each language.
+- Colours of the syntax, selection, gutters, panels and tooltips come from the variables of the active Kelbo theme; CodeMirror's own texts (folding, completion, problems) are in the Kelbo language.
+- Languages through CodeMirror modes: JavaScript/TypeScript (also JSX/TSX), HTML (also Vue and Svelte files), CSS, SCSS, Sass, Less, PHP, JSON, YAML, Markdown, SQL, XML, Python, Java, C/C++, C#, Go, Rust, Kotlin, Swift, shell, PowerShell, Ruby, Lua, Perl, R, INI, TOML, Dockerfile, Nginx, CMake, diff. The status bar shows the language name.
+
+### Added
+- **Multiple cursors**: Ctrl/⌘+D adds the next occurrence of the selection, Alt+click (⌘+click on macOS) adds a cursor, Alt+drag selects a rectangle; typing, deleting and the line operations work on every cursor. The status bar shows how many cursors there are.
+- **Folding**: arrows in the margin, Ctrl+Shift+[ / ] (⌥⌘[ / ⌥⌘] on macOS).
+- **Completion** while typing: the language keywords and the words of the file (Ctrl+Space to ask for it, Enter or Tab to accept).
+- **Problems from the project's ESLint**: when the project has `eslint` in `node_modules` (from the file's folder up), JavaScript, TypeScript, Vue and Svelte files are checked while you type, with the project's configuration and on the text in the editor (also before saving): wavy underline, marker in the margin, message on hover, the count in the status bar and the list (Ctrl/⌘+Shift+M, F8 for the next one). When ESLint cannot check the file (no configuration, configuration error) the status bar says so, with the message.
+- Occurrences of the selected word are highlighted in the file.
+
+### Removed
+- highlight.js (`vendor/highlight.min.js`): the colours come from CodeMirror. CodeMirror and its language modes are one file, `vendor/codemirror.min.js`, made by `npm run vendor:codemirror` in this repository (sources in `scripts/codemirror`, exact versions, MIT).
+
 ## [1.5.0] - 2026-12-22
 
 ### Added
