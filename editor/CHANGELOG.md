@@ -4,6 +4,8 @@ All notable changes to the `editor` extension. The format follows [Keep a Change
 
 ## [Unreleased]
 
+## [2.17.0] - 2026-12-24
+
 ### Changed
 - **No more polling**: files changed on disk and the git state are no longer checked every few seconds (every 3 s and every 15 s) but signalled by the server as they happen, through a file watcher on the folders open in the tree and those of the open tabs, plus the git folder (`GET /projects/:id/watch`, SSE; one non-recursive watch per folder, so `node_modules` and the like cost nothing until opened). Files created, renamed or deleted from outside now also appear in the tree on their own. With the section hidden nothing is read: the check runs when coming back to it, to the window or to the browser tab.
 
