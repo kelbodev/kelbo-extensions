@@ -4,7 +4,7 @@
     "en": "Scripts"
   },
   "code": "script",
-  "version": "1.6.3",
+  "version": "1.7.0",
   "kelbo": "^2.26",
   "description": {
     "it": "Script delle cartelle bin, scripts, tools… dei progetti (JavaScript, TypeScript, shell, fish, PowerShell) avviati come processi tracciati, con l'output nel pannello in basso",
