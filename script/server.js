@@ -310,9 +310,16 @@ module.exports = function createScript(ctx) {
 
   // ---- processi tracciati (come gli script npm) ----
 
+  // Avvisi alle pagine (ctx.events, Kelbo 2.59) al posto del polling: "processes" quando un
+  // processo parte, finisce, si ferma o sparisce dall'elenco
+  let notifyTimer = null;
+  const notify = () => { if (!notifyTimer) notifyTimer = setTimeout(() => { notifyTimer = null; ctx.events?.emit('processes'); }, 100); };
+  // stream dell'output aperti su un processo: svegliati a ogni riga, alla fine e alla rimozione
+  const wake = pd => { for (const fn of pd.listeners || []) { try { fn(); } catch { /* stream chiuso */ } } };
   function log(pd, text) {
     pd.logs.push({ seq: ++pd.seq, text });
     if (pd.logs.length > MAX_LOG_LINES) pd.logs.splice(0, pd.logs.length - MAX_LOG_LINES);
+    wake(pd);
   }
 
   // Avvia (o riavvia) lo script in un process group dedicato; gli eventi di un processo
@@ -344,15 +351,17 @@ module.exports = function createScript(ctx) {
     const shown = [...runner.args, pd.script, ...pd.args].map(x => (!x || /[\s"'\\]/.test(x) ? JSON.stringify(x) : x)).join(' ');
     // il testo del prescript non va nell'output (può contenere token): solo che c'è
     log(pd, `${header}$ ${pre ? '(prescript) && ' : ''}${runner.label} ${shown} (pid ${proc.pid})\n`);
+    notify();
     const current = () => pd.process === proc;
     proc.stdout.on('data', d => log(pd, d.toString()));
     proc.stderr.on('data', d => log(pd, d.toString()));
     proc.on('close', code => {
       if (!current()) return;
       pd.running = false; pd.exitCode = code;
-      log(pd, `\n[exit ${code}]`);
+      log(pd, `\n[exit ${code}]`); // sveglia anche gli stream, che vedono running false
+      notify();
     });
-    proc.on('error', err => { if (current()) { pd.running = false; log(pd, `\n[error: ${err.message}]`); } });
+    proc.on('error', err => { if (current()) { pd.running = false; log(pd, `\n[error: ${err.message}]`); notify(); } });
   }
 
   // { script, args, variant? }: con variant, script e argomenti sono quelli salvati nella copia
@@ -374,6 +383,7 @@ module.exports = function createScript(ctx) {
     };
     spawnScript(pd, p); // prima: se lo script non è valido non resta un processo vuoto
     processes.set(pd.id, pd);
+    notify();
     return pd;
   }
 
@@ -397,7 +407,7 @@ module.exports = function createScript(ctx) {
   function stop(pd) {
     killTree(pd);
     pd.running = false;
-    processes.delete(pd.id);
+    processes.delete(pd.id); notify(); wake(pd);
   }
 
   const projectOr404 = id => {
@@ -540,11 +550,11 @@ module.exports = function createScript(ctx) {
       dismissProcess(req, res) {
         const pd = processOr404(req.params.id);
         if (pd.running) throw ctx.error(409, 'process_running');
-        processes.delete(pd.id);
+        processes.delete(pd.id); notify(); wake(pd);
         res.json({ ok: true });
       },
 
-      // Output in streaming: prima lo storico, poi le righe nuove ogni 100ms. Ogni evento porta il
+      // Output in streaming: prima lo storico, poi le righe nuove man mano che arrivano. Ogni evento porta il
       // numero dell'ultima riga (id SSE, Kelbo 2.52+): riconnettendosi con Last-Event-ID si
       // riceve solo il seguito, senza ripetere lo storico
       processStream(req, res) {
@@ -561,13 +571,21 @@ module.exports = function createScript(ctx) {
         };
         flush(pd, resume == null ? 'history' : 'stdout');
         if (!pd.running) { send('exit', { exitCode: pd.exitCode, ended: true }); send.end(); return; }
-        const timer = setInterval(() => {
-          const cur = processes.get(pd.id);
-          if (!cur) { clearInterval(timer); send('exit', { removed: true }); send.end(); return; }
-          flush(cur, 'stdout');
-          if (!cur.running) { clearInterval(timer); send('exit', { exitCode: cur.exitCode }); send.end(); }
-        }, 100);
-        req.on('close', () => clearInterval(timer));
+        // righe raccolte per un attimo (un processo che scrive molto non manda un evento per riga)
+        let pending = null;
+        const onWake = () => {
+          if (pending) return;
+          pending = setTimeout(() => {
+            pending = null;
+            const cur = processes.get(pd.id);
+            if (!cur) { stopListening(); send('exit', { removed: true }); send.end(); return; }
+            flush(cur, 'stdout');
+            if (!cur.running) { stopListening(); send('exit', { exitCode: cur.exitCode }); send.end(); }
+          }, 50);
+        };
+        const stopListening = () => { clearTimeout(pending); pd.listeners?.delete(onWake); };
+        (pd.listeners ||= new Set()).add(onWake);
+        req.on('close', stopListening);
       },
     },
 

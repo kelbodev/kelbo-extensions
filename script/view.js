@@ -431,7 +431,9 @@ export default {
     ctx.expose(actions);
     await loadProjects();
     await loadProcesses();
-    setInterval(refreshAll, POLL_MS);
+    // al posto del polling, l'avviso del backend (Kelbo 2.59); con un Kelbo precedente ogni 5 s
+    if (ctx.events) ctx.events.on('processes', () => refreshAll());
+    else setInterval(refreshAll, POLL_MS);
 
     this.show = async () => {
       if (following && !closeStream) stream(following.procId);

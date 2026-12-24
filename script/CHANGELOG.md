@@ -4,6 +4,9 @@ All notable changes to the `script` extension. The format follows [Keep a Change
 
 ## [Unreleased]
 
+### Changed
+- **No more polling** with Kelbo 2.59 or later: the section, the badge and the list of processes change when the server says a script started, ended or was stopped (also from the MCP tools or another page), instead of asking every 5 seconds; with nothing running the page sends no requests. The output of a script is streamed as it arrives instead of being looked up every 100 ms. With an older Kelbo the section still checks every 5 seconds.
+
 ## [1.6.3] - 2026-12-22
 
 ### Fixed
