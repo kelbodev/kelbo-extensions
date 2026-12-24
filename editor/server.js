@@ -241,6 +241,58 @@ module.exports = function createEditor(ctx) {
     res.json(discoverPhpRoutes(root));
   }
 
+  // Sorveglianza dei file al posto del polling: la pagina dice quali cartelle le servono (quelle
+  // aperte nell'albero e quelle dei file nelle schede) e riceve, via SSE, i nomi cambiati in ognuna
+  // (changed: { paths, dirs } — dirs le cartelle in cui qualcosa è stato creato, rinominato o tolto)
+  // e i cambiamenti della cartella di git (git: HEAD, index, rami). Una cartella alla volta, non
+  // ricorsiva: node_modules e simili non costano niente finché non si aprono. Eventi raccolti in
+  // pacchetti di WATCH_MS; un cambio delle cartelle è un nuovo stream.
+  const MAX_WATCH = 300, WATCH_MS = 250;
+  async function watchFiles(req, res) {
+    const p = project(req.params.id);
+    let list;
+    try { list = JSON.parse(typeof req.query.dirs === 'string' ? req.query.dirs : '[""]'); } catch { list = null; }
+    if (!Array.isArray(list) || list.length > MAX_WATCH || list.some(d => typeof d !== 'string')) throw ctx.error(400, 'bad_path');
+    const { root } = resolve(p, '');
+    const watchers = [];
+    let closed = false, timer = null, gitHit = false;
+    const paths = new Set(), changedDirs = new Set();
+    res.on('close', () => { closed = true; clearTimeout(timer); for (const w of watchers) try { w.close(); } catch { /* già chiuso */ } });
+    const send = ctx.sse(res);
+    const flush = () => {
+      timer = null;
+      if (paths.size || changedDirs.size) send('changed', { paths: [...paths], dirs: [...changedDirs] });
+      if (gitHit) send('git', {});
+      paths.clear(); changedDirs.clear(); gitHit = false;
+    };
+    const later = () => { if (!timer && !closed) timer = setTimeout(flush, WATCH_MS); };
+    const watchDir = (abs, onEvent) => {
+      try {
+        const w = fs.watch(abs, { persistent: false }, onEvent);
+        w.on('error', () => { try { w.close(); } catch { /* già chiuso */ } });
+        watchers.push(w);
+      } catch { /* cartella sparita o limite del sistema: resta solo il controllo al ritorno nella pagina */ }
+    };
+    for (const d of new Set(list)) {
+      let r;
+      try { r = resolve(p, d); if (!fs.statSync(r.real).isDirectory()) continue; } catch { continue; }
+      watchDir(r.real, (type, name) => {
+        const n = name ? String(name).split(path.sep).join('/') : null;
+        if (n === '.git' || HIDDEN.has(n)) return;
+        if (n) paths.add(r.rel ? `${r.rel}/${n}` : n);
+        if (type === 'rename' || !n) changedDirs.add(r.rel);
+        later();
+      });
+    }
+    const gitDir = (await git(root, ['rev-parse', '--absolute-git-dir']))?.trim();
+    if (closed) return;
+    if (gitDir) for (const d of [gitDir, path.join(gitDir, 'refs', 'heads')]) {
+      // i .lock vanno e vengono a ogni comando: conta solo il file vero (index, HEAD, il ramo)
+      watchDir(d, (type, name) => { if (name && String(name).endsWith('.lock')) return; gitHit = true; later(); });
+    }
+    send('ready', { watching: watchers.length });
+  }
+
   // data di modifica dei file aperti, per riprendere quelli cambiati su disco (da un agente, un
   // altro editor, git…): un file che non c'è più (o non si legge) è missing
   function statFiles(req, res) {
@@ -581,5 +633,5 @@ module.exports = function createEditor(ctx) {
   lsp = createLsp(ctx, { project, resolve, maxFile: MAX_FILE });
   const lspHandlers = Object.fromEntries(Object.entries(lsp.handlers).map(([k, fn]) => [k, locked(fn)]));
 
-  return { handlers: { tree: locked(tree), readFile: locked(readFile), writeFile: locked(writeFile), create: locked(create), rename: locked(rename), remove: locked(remove), gitStatus: locked(gitStatus), blame: locked(blame), commitInfo: locked(commitInfo), headFile: locked(headFile), statFiles: locked(statFiles), image: locked(image), phpRoutes: locked(phpRoutes), files: locked(files), search: locked(search), replace: locked(replace), locate: locked(locate), format: locked(format), lint: locked(lint), codemirror, ...lspHandlers }, shutdown: () => lsp.shutdown() };
+  return { handlers: { tree: locked(tree), readFile: locked(readFile), writeFile: locked(writeFile), create: locked(create), rename: locked(rename), remove: locked(remove), gitStatus: locked(gitStatus), blame: locked(blame), commitInfo: locked(commitInfo), headFile: locked(headFile), statFiles: locked(statFiles), watchFiles: locked(watchFiles), image: locked(image), phpRoutes: locked(phpRoutes), files: locked(files), search: locked(search), replace: locked(replace), locate: locked(locate), format: locked(format), lint: locked(lint), codemirror, ...lspHandlers }, shutdown: () => lsp.shutdown() };
 };

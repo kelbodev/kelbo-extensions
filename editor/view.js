@@ -370,6 +370,7 @@ export default {
     }
 
     function renderTree() {
+      queueWatch();
       const el = $(ctx.sidebar, 'tree');
       if (locked) { el.innerHTML = lockedHtml(); return; }
       if (!projectId) { el.innerHTML = `<div class="ed-tree-msg">${esc(t(projects.length ? 'sidebar.choose' : 'sidebar.noProjects'))}</div>`; return; }
@@ -699,6 +700,7 @@ export default {
       ]);
     }
     function renderTabs() {
+      queueWatch();
       if (locked) { $(ctx.root, 'tabs').innerHTML = ''; return; }
       $(ctx.root, 'tabs').innerHTML = tabs.map((tb, i) => `<div class="ed-tab ${i === current ? 'active' : ''}" data-tab="${i}" draggable="true" title="${esc(tb.path)}">
           <span class="ed-tab-name">${esc(baseName(tb.path))}</span>
@@ -3446,12 +3448,14 @@ export default {
       return true;
     }
     // ---- file cambiati su disco mentre sono aperti (un agente nel terminale, un altro editor, git) ----
-    // controllati ogni pochi secondi con la sezione a vista: una scheda senza modifiche prende il
-    // testo nuovo come una modifica (cursore e scorrimento restano, Ctrl+Z la annulla); una con
-    // modifiche non salvate lo dice nella barra di stato, con Ricarica
-    let diskBusy = false;
+    // segnalati dal server (watch, più sotto) e controllati di nuovo al ritorno nella sezione o nella
+    // finestra: una scheda senza modifiche prende il testo nuovo come una modifica (cursore e
+    // scorrimento restano, Ctrl+Z la annulla); una con modifiche non salvate lo dice nella barra di
+    // stato, con Ricarica
+    let diskBusy = false, diskAgain = false;
     async function checkDisk() {
-      if (diskBusy || locked || !projectId || !ctx.isActive() || document.visibilityState !== 'visible') return;
+      if (locked || !projectId || !ctx.isActive() || document.visibilityState !== 'visible') return;
+      if (diskBusy) { diskAgain = true; return; } // un evento arrivato durante il controllo: un altro giro dopo
       const open = tabs.filter(tb => tb.kind === 'text' && typeof tb.mtime === 'number');
       if (!open.length) return;
       diskBusy = true;
@@ -3465,8 +3469,8 @@ export default {
           if (dirty(tab)) { if (tab.diskChanged !== f.mtime) { tab.diskChanged = f.mtime; if (tabs[current] === tab) renderStatus(); renderTabs(); } }
           else await takeFromDisk(tab);
         }
-      } catch { /* di nuovo al prossimo giro */ }
-      finally { diskBusy = false; }
+      } catch { /* di nuovo al prossimo evento o al ritorno nella pagina */ }
+      finally { diskBusy = false; if (diskAgain) { diskAgain = false; checkDisk(); } }
     }
     // modifiche riga per riga da prev a next: righe uguali in cima e in fondo, nel mezzo la più lunga
     // sottosequenza comune (se il mezzo non è enorme, altrimenti un pezzo solo)
@@ -3533,9 +3537,49 @@ export default {
       renderTabs();
       if (tabs[current] === tab) renderStatus();
     }
-    const diskTimer = setInterval(checkDisk, 3000);
-    const onFocusDisk = () => checkDisk();
+    // Sorveglianza dei file (GET /projects/:id/watch, SSE): le cartelle aperte nell'albero e quelle dei
+    // file nelle schede. Al posto del polling: file cambiati → schede riprese, stato git e cartelle
+    // dell'albero riletti. Con la sezione nascosta si prende nota e si controlla al ritorno.
+    let watchClose = null, watchKey = '', watchTimer = null, watchStale = false, gitSoon = null;
+    const watchDirs = () => [...new Set(['', ...expanded, ...tabs.filter(tb => tb.path && tb.kind !== 'error').map(tb => (tb.path.includes('/') ? tb.path.slice(0, tb.path.lastIndexOf('/')) : ''))])].slice(0, 300);
+    function queueWatch() { clearTimeout(watchTimer); watchTimer = setTimeout(syncWatch, 200); }
+    function stopWatch() { watchClose?.(); watchClose = null; watchKey = ''; }
+    function syncWatch() {
+      if (locked || !projectId) { stopWatch(); return; }
+      const list = watchDirs(), key = `${projectId}\n${JSON.stringify(list)}`;
+      if (key === watchKey) return;
+      stopWatch();
+      watchKey = key;
+      const id = projectId;
+      watchClose = ctx.api.events(`/projects/${encodeURIComponent(id)}/watch?dirs=${encodeURIComponent(JSON.stringify(list))}`,
+        ev => { if (id === projectId) onWatch(ev); },
+        () => { if (watchKey === key) { watchClose = null; watchKey = ''; } }, // rifiutato (cassaforte chiusa…): di nuovo al prossimo cambio
+        { reconnect: true });
+    }
+    const loadGitSoon = () => { clearTimeout(gitSoon); gitSoon = setTimeout(loadGit, 150); };
+    function onWatch({ type, data }) {
+      if (type === 'ready') { if (ctx.isActive()) { checkDisk(); loadGitSoon(); } else watchStale = true; return; } // anche dopo una riconnessione
+      if (!ctx.isActive() || document.visibilityState !== 'visible') { watchStale = true; return; }
+      if (type === 'git') { loadGitSoon(); return; }
+      if (type !== 'changed') return;
+      const paths = new Set(data?.paths || []);
+      if (tabs.some(tb => paths.has(tb.path))) checkDisk();
+      loadGitSoon(); // un file cambiato cambia anche lo stato git
+      const listed = (data?.dirs || []).filter(d => dirs.has(d) && dirs.get(d) !== 'loading');
+      if (listed.length) { fileList = null; refreshDirs(listed); }
+    }
+    async function refreshDirs(list) {
+      const pid = projectId;
+      await Promise.all(list.map(async d => {
+        try { const r = await api.tree(d, false); if (pid === projectId) dirs.set(d, r); }
+        catch (e) { if (!e.vault && pid === projectId && d) { dirs.delete(d); expanded.delete(d); } }
+      }));
+      if (pid === projectId) renderTree();
+    }
+    // ritorno nella finestra o nella scheda del browser: quello che può essere sfuggito
+    const onFocusDisk = () => { if (!ctx.isActive() || document.visibilityState !== 'visible') return; checkDisk(); if (watchStale) { watchStale = false; loadGitSoon(); } };
     window.addEventListener('focus', onFocusDisk);
+    document.addEventListener('visibilitychange', onFocusDisk);
 
     async function reloadFromDisk(tab, confirmed = false) {
       if (dirty(tab) && !confirmed) {
@@ -4218,9 +4262,8 @@ export default {
       },
     })?.catch?.(e => console.error(e));
 
-    // stato git ripreso quando si torna nella sezione e ogni 15 s mentre è visibile
-    const gitTimer = setInterval(() => { if (ctx.isActive() && document.visibilityState === 'visible') loadGit(); }, 15000);
-    this.show = () => { if (locked) { unlock(); return; } loadGit(); if (editor) { editor.view.requestMeasure(); editor.view.focus(); } };
+    // stato git e file aperti ripresi quando si torna nella sezione (mentre è a vista li segue watch)
+    this.show = () => { if (locked) { unlock(); return; } watchStale = false; loadGit(); checkDisk(); if (editor) { editor.view.requestMeasure(); editor.view.focus(); } };
     ctx.root.addEventListener('click', e => { if (e.target.closest('[data-unlock]')) unlock(); });
     ctx.sidebar.addEventListener('click', e => { if (e.target.closest('[data-unlock]')) unlock(); });
     this.hide = () => { keepEditorState(); persistTabs(); };
@@ -4257,8 +4300,9 @@ export default {
     this.unmount = () => {
       attached?.close?.(); attached = null;
       dropPathAction?.();
-      clearInterval(gitTimer); clearInterval(diskTimer);
+      stopWatch(); clearTimeout(watchTimer); clearTimeout(gitSoon);
       window.removeEventListener('focus', onFocusDisk);
+      document.removeEventListener('visibilitychange', onFocusDisk);
       clearTimeout(changesTimer); clearTimeout(lspSyncTimer); clearTimeout(sigTimer); clearTimeout(hintTimer); clearTimeout(outlineTimer);
       lspStopListening();
       editor?.view.destroy();

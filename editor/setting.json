@@ -35,6 +35,12 @@
       },
       {
         "method": "GET",
+        "path": "/projects/:id/watch",
+        "handler": "watchFiles",
+        "stream": true
+      },
+      {
+        "method": "GET",
         "path": "/projects/:id/image",
         "handler": "image"
       },

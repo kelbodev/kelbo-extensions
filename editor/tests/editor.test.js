@@ -470,3 +470,53 @@ test('stat dei file aperti: data di modifica, mancanti, fuori dal progetto', asy
   assert.equal((await api('POST', '/projects/app/stat', { paths: 'README.md' })).status, 400);
   assert.equal((await api('POST', '/projects/app/stat', { paths: Array(301).fill('a') })).status, 400);
 });
+
+// eventi SSE di /watch finché match(evento) restituisce true; ready() dopo il primo "ready"
+function watchUntil(project, dirs, ready, match, timeout = 8000) {
+  const http = require('http');
+  return new Promise((ok, fail) => {
+    const seen = [];
+    const q = `/api/ext/editor/projects/${project}/watch?dirs=${encodeURIComponent(JSON.stringify(dirs))}`;
+    const req = http.get({ host: '127.0.0.1', port: srv.port, path: q, headers: { Accept: 'text/event-stream', Host: `127.0.0.1:${srv.port}` } }, res => {
+      if (res.statusCode !== 200) { res.resume(); req.destroy(); return ok({ status: res.statusCode, seen }); }
+      let buf = '';
+      res.setEncoding('utf8').on('data', d => {
+        buf += d;
+        let i;
+        while ((i = buf.indexOf('\n\n')) >= 0) {
+          const line = buf.slice(0, i).split('\n').find(l => l.startsWith('data: ')); buf = buf.slice(i + 2);
+          if (!line) continue;
+          const ev = JSON.parse(line.slice(6));
+          seen.push(ev);
+          if (ev.type === 'ready') ready(ev);
+          else if (match(ev, seen)) { clearTimeout(timer); req.destroy(); ok({ status: 200, seen }); }
+        }
+      });
+    });
+    req.on('error', () => {});
+    const timer = setTimeout(() => { req.destroy(); fail(new Error(`nessun evento: ${JSON.stringify(seen)}`)); }, timeout);
+  });
+}
+
+test('sorveglianza dei file: nomi cambiati nelle cartelle chieste, cartelle con voci nuove, git', async () => {
+  const has = (seen, p) => seen.some(e => e.type === 'changed' && e.data.paths.includes(p));
+  // file cambiato e file nuovo in src/lib; .git della cartella non conta
+  let r = await watchUntil('app', ['', 'src/lib'], ev => {
+    assert.ok(ev.data.watching >= 2);
+    fs.writeFileSync(path.join(dir, 'src', 'lib', 'b.js'), 'export default 3;\n');
+    fs.writeFileSync(path.join(dir, 'src', 'lib', 'nuovo.js'), 'x\n');
+  }, (_, seen) => has(seen, 'src/lib/b.js') && has(seen, 'src/lib/nuovo.js') && seen.some(e => e.type === 'changed' && e.data.dirs.includes('src/lib')));
+  assert.equal(r.status, 200);
+  fs.rmSync(path.join(dir, 'src', 'lib', 'nuovo.js'));
+  // commit nel repository del progetto "web" (sottocartella): evento git
+  r = await watchUntil('web', [''], () => {
+    fs.writeFileSync(path.join(repo, 'web', 'w.txt'), 'w\n');
+    g('add', '-A'); g('commit', '-q', '-m', 'watch');
+  }, ev => ev.type === 'git');
+  assert.equal(r.status, 200);
+  // cartelle fuori dal progetto saltate, elenco non valido rifiutato
+  r = await watchUntil('app', ['../', 'src'], ev => { assert.equal(ev.data.watching, 1); fs.writeFileSync(path.join(outside, 'secret.txt'), 'cambiato\n'); fs.writeFileSync(path.join(dir, 'src', 'app.ts'), 'const a: number = 2;\n'); },
+    (_, seen) => has(seen, 'src/app.ts'));
+  assert.ok(!r.seen.some(e => e.type === 'changed' && e.data.paths.some(p => p.includes('secret'))));
+  assert.equal((await api('GET', `/projects/app/watch?dirs=${encodeURIComponent('{"a":1}')}`)).json.code, 'editor.bad_path');
+});
