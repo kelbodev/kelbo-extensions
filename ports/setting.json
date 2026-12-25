@@ -5,8 +5,9 @@
   },
   "code": "ports",
   "version": "1.3.1",
-  "kelbo": "^2.26",
-  "devdock": "^2.26",
+  "kelbo": ">=3",
+  "kelbo3": ">=3.0.0-alpha.5",
+  "devdock": ">=3",
   "description": {
     "it": "Porte TCP in ascolto con il processo che le usa, collegate a script npm, PM2 e tunnel; arresto del processo che occupa una porta",
     "en": "Listening TCP ports with the process using them, linked to npm scripts, PM2 and tunnels; stop the process that holds a port"
@@ -30,7 +31,8 @@
     }
   ],
   "backend": {
-    "module": "server.js",
+    "executable": "kelbo-ports",
+    "module": "kelbo2.js",
     "routes": [
       {
         "method": "GET",
