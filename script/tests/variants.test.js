@@ -5,9 +5,12 @@ const assert = require('node:assert/strict');
 const fs = require('fs');
 const path = require('path');
 const { execFileSync } = require('child_process');
-const { startServer, tmpDir, mcpClient } = require('kelbo/testkit');
+const kit = require('../../scripts/testkit3');
+// in Rust: Kelbo 3 con l'eseguibile compilato; senza Kelbo 3 i test si saltano
+if (kit.missing) { test('script', { skip: kit.missing }, () => {}); return; }
+const { startServer, tmpDir, mcpClient } = kit;
 
-const EXT = path.join(__dirname, '..');
+const EXT = process.env.JS_BASELINE ? path.join(__dirname, '..') : kit.build(path.join(__dirname, '..'));
 const WIN = process.platform === 'win32';
 const FISH = (() => { try { return execFileSync('sh', ['-c', 'command -v fish'], { encoding: 'utf8' }).trim(); } catch { return null; } })();
 const wait = ms => new Promise(r => setTimeout(r, ms));

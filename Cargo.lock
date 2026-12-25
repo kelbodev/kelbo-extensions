@@ -290,7 +290,7 @@ dependencies = [
 [[package]]
 name = "kelbo-ext"
 version = "0.1.0"
-source = "git+https://github.com/kelbodev/extensions-rs?rev=f29c5d4ad53c86dd68d59d4f67493231f3421c8d#f29c5d4ad53c86dd68d59d4f67493231f3421c8d"
+source = "git+https://github.com/kelbodev/extensions-rs?rev=875ce54f05cc5748d4cd935addb3f2f2fd71c9b0#875ce54f05cc5748d4cd935addb3f2f2fd71c9b0"
 dependencies = [
  "getrandom",
  "libc",
@@ -301,7 +301,7 @@ dependencies = [
 [[package]]
 name = "kelbo-ext-process"
 version = "0.1.0"
-source = "git+https://github.com/kelbodev/extensions-rs?rev=f29c5d4ad53c86dd68d59d4f67493231f3421c8d#f29c5d4ad53c86dd68d59d4f67493231f3421c8d"
+source = "git+https://github.com/kelbodev/extensions-rs?rev=875ce54f05cc5748d4cd935addb3f2f2fd71c9b0#875ce54f05cc5748d4cd935addb3f2f2fd71c9b0"
 dependencies = [
  "kelbo-ext",
  "serde_json",
@@ -337,6 +337,16 @@ dependencies = [
 [[package]]
 name = "kelbo-ports"
 version = "1.3.1"
+dependencies = [
+ "kelbo-ext",
+ "kelbo-ext-process",
+ "libc",
+ "serde_json",
+]
+
+[[package]]
+name = "kelbo-script"
+version = "1.7.0"
 dependencies = [
  "kelbo-ext",
  "kelbo-ext-process",

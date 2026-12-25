@@ -389,7 +389,8 @@
       },
       "icon": "scroll-text",
       "version": "1.7.0",
-      "kelbo": "^2.26",
+      "kelbo": ">=3",
+      "kelbo3": ">=3.0.0-alpha.5",
       "kinds": [
         "component"
       ],

@@ -71,7 +71,7 @@ The extension contract (manifest, backend and frontend `ctx`, configuration, tra
 
 ## Extensions in Rust (Kelbo 3)
 
-An extension can be rewritten in Rust for Kelbo 3: same routes, answers, errors, configuration sections and translations, with the backend as a small executable of its own instead of a Node.js module. Done: `toolbox`, `notes`, `terminal`, `color-picker`, `editor`, `ports`, `pm2`, `monitor`.
+An extension can be rewritten in Rust for Kelbo 3: same routes, answers, errors, configuration sections and translations, with the backend as a small executable of its own instead of a Node.js module. Done: `toolbox`, `notes`, `terminal`, `color-picker`, `editor`, `ports`, `pm2`, `monitor`, `script`.
 
 - The crate is in the extension's folder (`Cargo.toml`, `src/main.rs`, a member of the root Cargo workspace) and uses `kelbo-ext` and `kelbo-ext-process` of [extensions-rs](https://github.com/kelbodev/extensions-rs): `fn main() { kelbo_ext_process::run(|ctx| Box::new(MyExtension { ctx })) }`.
 - The manifest says `"kelbo": ">=3"` and `"kelbo3": "<range of Kelbo 3 versions>"`, and `"backend": { "executable": "<name>", "module": "kelbo2.js", "routes": [...] }`. `kelbo2.js` is a stub never loaded: Kelbo 2 wants a valid `backend.module` before it reads the range, then skips the version and installs the last JavaScript one, so Kelbo 2 users keep that.
