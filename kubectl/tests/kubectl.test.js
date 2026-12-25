@@ -18,7 +18,10 @@ let srv, mcp, logFile;
 const api = (m, p, body) => srv.request(m, `/api/ext/kubectl${p}`, body !== undefined ? { body } : {});
 const calls = () => fs.readFileSync(logFile, 'utf8').trim().split('\n').map(l => JSON.parse(l));
 const sleep = ms => new Promise(r => setTimeout(r, ms));
-const until = async (fn, ms = 8000) => { const end = Date.now() + ms; for (;;) { const v = await fn(); if (v) return v; if (Date.now() > end) throw new Error('timeout'); await sleep(100); } };
+// porte dei tunnel fuori dall'intervallo delle porte effimere di Linux (32768-60999), che i
+// test in parallelo usano per le loro connessioni
+const until = async (fn, ms = 8000, why = async () => '') => { const end = Date.now() + ms; for (;;) { const v = await fn(); if (v) return v; if (Date.now() > end) throw new Error(`timeout ${await why()}`); await sleep(100); } };
+const tunnelLogs = id => async () => JSON.stringify((await srv.request('GET', `/api/ext/tunnels/tunnels/${id}/logs`)).json);
 const B = '/contexts/kind-dev/namespaces/shop';
 
 before(async () => {
@@ -110,27 +113,27 @@ test('trasporto Kubernetes port-forward nella sezione Tunnel', async () => {
   assert.deepEqual(f.resource.options.map(o => o.value), ['api']);
   assert.deepEqual(f.port.options.map(o => o.value), [80]);
   // pod di un deployment: il deployment è ricordato; parametri non validi rifiutati
-  assert.equal((await tn('POST', '/servers', { key: 'bad', label: 'B', port: 47001, transport: 'kubernetes', params: { context: 'kind-dev', namespace: 'shop', kind: 'pod', resource: 'x;y', port: 80 } })).json.code, 'kubectl.name_invalid');
+  assert.equal((await tn('POST', '/servers', { key: 'bad', label: 'B', port: 27101, transport: 'kubernetes', params: { context: 'kind-dev', namespace: 'shop', kind: 'pod', resource: 'x;y', port: 80 } })).json.code, 'kubectl.name_invalid');
   // errore 502 del provider con il messaggio del catalogo di kubectl
-  r = await tn('POST', '/servers', { key: 'bad', label: 'B', port: 47001, transport: 'kubernetes', params: { context: 'nope', namespace: 'shop', kind: 'service', resource: 'api', port: 80 } });
+  r = await tn('POST', '/servers', { key: 'bad', label: 'B', port: 27101, transport: 'kubernetes', params: { context: 'nope', namespace: 'shop', kind: 'service', resource: 'api', port: 80 } });
   assert.deepEqual([r.status, r.json.code, r.json.error.includes('nope')], [502, 'kubectl.context_unknown', true]);
-  r = await tn('POST', '/servers', { key: 'k8s-api', label: 'API', port: 47002, transport: 'kubernetes', params: { context: 'kind-dev', namespace: 'shop', kind: 'pod', resource: 'api-7d4b9c-abcde', port: '8080' } });
+  r = await tn('POST', '/servers', { key: 'k8s-api', label: 'API', port: 27102, transport: 'kubernetes', params: { context: 'kind-dev', namespace: 'shop', kind: 'pod', resource: 'api-7d4b9c-abcde', port: '8080' } });
   assert.equal(r.status, 200, r.text);
   assert.deepEqual(srv.readConfig().servers.find(s => s.key === 'k8s-api').params, { context: 'kind-dev', namespace: 'shop', kind: 'pod', resource: 'api-7d4b9c-abcde', port: 8080, owner: 'api' });
   r = await tn('POST', '/tunnels', { serverKey: 'k8s-api' });
   const id = r.json.id;
-  await until(async () => (await tn('GET', `/tunnels/${id}/logs`)).json.some(l => /Pronto su 127\.0\.0\.1:47002/.test(l.text)));
-  assert.deepEqual(calls().filter(a => a[0] === 'port-forward').at(-1), ['port-forward', '--context', 'kind-dev', '-n', 'shop', 'pod/api-7d4b9c-abcde', '47002:8080', '--address', '127.0.0.1']);
-  const answer = await new Promise((resolve, reject) => { const s = net.connect(47002, '127.0.0.1'); let d = ''; s.on('data', x => { d += x; }); s.on('end', () => resolve(d)); s.on('error', reject); });
+  await until(async () => (await tn('GET', `/tunnels/${id}/logs`)).json.some(l => /Pronto su 127\.0\.0\.1:27102/.test(l.text)), 8000, tunnelLogs(id));
+  assert.deepEqual(calls().filter(a => a[0] === 'port-forward').at(-1), ['port-forward', '--context', 'kind-dev', '-n', 'shop', 'pod/api-7d4b9c-abcde', '27102:8080', '--address', '127.0.0.1']);
+  const answer = await new Promise((resolve, reject) => { const s = net.connect(27102, '127.0.0.1'); let d = ''; s.on('data', x => { d += x; }); s.on('end', () => resolve(d)); s.on('error', reject); });
   assert.equal(answer, 'ok pod/api-7d4b9c-abcde');
   await tn('DELETE', `/tunnels/${id}`);
   // pod sparito: il tentativo dopo va al deployment
   const cfg = srv.readConfig();
-  cfg.servers.push({ key: 'k8s-gone', label: 'Gone', port: 47003, type: 'TCP', transport: 'kubernetes', transportFrom: 'kubectl', params: { context: 'kind-dev', namespace: 'shop', kind: 'pod', resource: 'gone', port: 8080, owner: 'api' } });
+  cfg.servers.push({ key: 'k8s-gone', label: 'Gone', port: 27103, type: 'TCP', transport: 'kubernetes', transportFrom: 'kubectl', params: { context: 'kind-dev', namespace: 'shop', kind: 'pod', resource: 'gone', port: 8080, owner: 'api' } });
   await srv.request('POST', '/api/core/config/import', { body: { mode: 'replace', config: { servers: cfg.servers, groups: cfg.groups || [] } } });
   r = await tn('POST', '/tunnels', { serverKey: 'k8s-gone' });
-  await until(async () => (await tn('GET', `/tunnels/${r.json.id}/logs`)).json.some(l => /Pronto su 127\.0\.0\.1:47003/.test(l.text)), 15000);
-  assert.ok(calls().some(a => a[0] === 'port-forward' && a.includes('deployment/api') && a.includes('47003:8080')));
+  await until(async () => (await tn('GET', `/tunnels/${r.json.id}/logs`)).json.some(l => /Pronto su 127\.0\.0\.1:27103/.test(l.text)), 15000, tunnelLogs(r.json.id));
+  assert.ok(calls().some(a => a[0] === 'port-forward' && a.includes('deployment/api') && a.includes('27103:8080')));
   await tn('DELETE', `/tunnels/${r.json.id}`);
 });
 
