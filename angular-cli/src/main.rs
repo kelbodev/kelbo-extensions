@@ -636,12 +636,14 @@ impl Inner {
                     angular::parse_changes(&r.output, None)["files"].clone(),
                 );
             }
-            sse.send("exit", r.code.clone());
-            drop(unlock);
-            sse.end();
+            // i recenti si scrivono prima della fine della risposta: chi chiede subito il
+            // workspace li trova già
             if let Some(f) = after {
                 f(&r);
             }
+            sse.send("exit", r.code.clone());
+            drop(unlock);
+            sse.end();
         });
         Ok(())
     }
