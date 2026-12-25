@@ -1197,7 +1197,7 @@ dependencies = [
 
 [[package]]
 name = "kelbo-kubectl"
-version = "1.0.0"
+version = "2.0.0"
 dependencies = [
  "kelbo-ext",
  "kelbo-ext-process",
