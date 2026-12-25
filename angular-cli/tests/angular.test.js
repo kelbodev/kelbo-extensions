@@ -5,10 +5,14 @@ const { test, before, after } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');
 const path = require('path');
-const { startServer, tmpDir, mcpClient, i18nProblems } = require('kelbo/testkit');
+const kit = require('../../scripts/testkit3');
+// in Rust: Kelbo 3 con l'eseguibile compilato; senza Kelbo 3 i test si saltano
+if (kit.missing) { test('angular-cli', { skip: kit.missing }, () => {}); return; }
+const { startServer, tmpDir, mcpClient, i18nProblems } = kit;
 const { makeWorkspace, calls, write } = require('./workspace');
 
-const EXT = path.join(__dirname, '..');
+const DIR = path.join(__dirname, '..');
+const EXT = process.env.JS_BASELINE ? DIR : kit.build(DIR);
 let srv, mcp, dir, bare, plain;
 const api = (method, p, body) => srv.request(method, `/api/ext/angular-cli${p}`, body !== undefined ? { body } : {});
 const lastArgs = () => calls(dir).at(-1).args;
@@ -23,7 +27,7 @@ before(async () => {
 });
 after(async () => { await mcp?.close(); await srv?.stop(); });
 
-test('traduzioni', () => assert.deepEqual(i18nProblems(EXT), []));
+test('traduzioni', () => assert.deepEqual(i18nProblems(DIR), []));
 
 test('tratto angular dai file angular.json', async () => {
   const { projects } = (await srv.request('GET', '/api/core/projects')).json;
