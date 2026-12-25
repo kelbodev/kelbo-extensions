@@ -5,8 +5,9 @@
   },
   "code": "terminal",
   "version": "1.2.0",
-  "kelbo": "^2.45",
-  "devdock": "^2.45",
+  "kelbo": ">=3",
+  "kelbo3": ">=3.0.0-alpha.5",
+  "devdock": ">=3",
   "description": {
     "it": "Terminale integrato: shell vere (zsh, bash, fish, PowerShell) nella cartella di un progetto, più sessioni in tab che restano aperte ricaricando la pagina, colori del tema",
     "en": "Integrated terminal: real shells (zsh, bash, fish, PowerShell) in the folder of a project, several sessions in tabs that stay open when the page is reloaded, theme colours"
@@ -35,7 +36,8 @@
     }
   ],
   "backend": {
-    "module": "server.js",
+    "executable": "kelbo-terminal",
+    "module": "kelbo2.js",
     "routes": [
       {
         "method": "GET",
@@ -91,7 +93,8 @@
       {
         "method": "GET",
         "path": "/vendor/:file",
-        "handler": "vendor"
+        "handler": "vendor",
+        "download": true
       }
     ]
   },

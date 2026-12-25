@@ -5,9 +5,12 @@ const { test, before, after } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');
 const path = require('path');
-const { startServer, tmpDir, i18nProblems, parseSse } = require('kelbo/testkit');
+const kit = require('../../scripts/testkit3');
+// in Rust (2.x): Kelbo 3 con l'eseguibile compilato; senza Kelbo 3 i test si saltano
+if (kit.missing) { test('terminal', { skip: kit.missing }, () => {}); return; }
+const { startServer, tmpDir, i18nProblems, parseSse } = kit;
 
-const EXT = path.join(__dirname, '..');
+const EXT = process.env.JS_BASELINE ? path.join(__dirname, '..') : kit.build(path.join(__dirname, '..'));
 const unix = process.platform !== 'win32';
 let srv, dir;
 const api = (m, p, body) => srv.request(m, `/api/ext/terminal${p}`, body !== undefined ? { body } : {});

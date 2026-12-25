@@ -35,7 +35,10 @@ function build(extDir) {
   cp.execFileSync('cargo', ['build', '-q', '--bin', name], { cwd: ROOT, stdio: 'inherit' });
   const target = process.env.CARGO_TARGET_DIR || path.join(ROOT, 'target');
   fs.mkdirSync(path.join(extDir, 'bin'), { recursive: true });
-  fs.copyFileSync(path.join(target, 'debug', exe(name)), path.join(extDir, 'bin', exe(name)));
+  // file nuovo al posto del vecchio (che un processo rimasto acceso può ancora usare)
+  const dest = path.join(extDir, 'bin', exe(name));
+  fs.copyFileSync(path.join(target, 'debug', exe(name)), `${dest}.new`);
+  fs.renameSync(`${dest}.new`, dest);
   return extDir;
 }
 

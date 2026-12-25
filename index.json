@@ -425,7 +425,8 @@
       },
       "icon": "square-terminal",
       "version": "1.2.0",
-      "kelbo": "^2.45",
+      "kelbo": ">=3",
+      "kelbo3": ">=3.0.0-alpha.5",
       "kinds": [
         "component",
         "addon"
