@@ -1,0 +1,21 @@
+# Estensioni riscritte in Rust: ognuna è un eseguibile a parte (bin/<nome> nella sua cartella,
+# scaricato da Kelbo 3 dalla release del tag), costruito con kelbo-ext-process di extensions-rs
+[workspace]
+resolver = "3"
+members = ["toolbox"]
+
+[workspace.package]
+edition = "2024"
+license = "Apache-2.0"
+repository = "https://github.com/kelbodev/kelbo-extensions"
+
+[workspace.dependencies]
+# interfaccia con il core (kelbodev/extensions-rs, a un commit preciso)
+kelbo-ext = { git = "https://github.com/kelbodev/extensions-rs", rev = "1131ef684842797bd1fd002886346b8629d93371" }
+kelbo-ext-process = { git = "https://github.com/kelbodev/extensions-rs", rev = "1131ef684842797bd1fd002886346b8629d93371" }
+serde_json = { version = "1", features = ["preserve_order"] }
+
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true

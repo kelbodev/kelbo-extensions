@@ -1,0 +1,92 @@
+name: Release
+
+# Tag "<codice>@<versione>" di un'estensione riscritta in Rust (<codice>/Cargo.toml): l'eseguibile
+# per ogni target, allegato alla release del tag con SHA256SUMS; Kelbo 3 lo scarica installando
+# quella versione. I tag delle estensioni JavaScript non hanno bisogno di release.
+on:
+  push:
+    tags: ['*@*']
+
+permissions:
+  contents: write
+
+jobs:
+  meta:
+    runs-on: ubuntu-latest
+    outputs:
+      rust: ${{ steps.m.outputs.rust }}
+      name: ${{ steps.m.outputs.name }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: m
+        run: |
+          code=${GITHUB_REF_NAME%@*}
+          case "$code" in *[!a-z0-9-]*|'') echo "codice non valido: $code"; exit 1;; esac
+          if [ -f "$code/Cargo.toml" ]; then
+            name=$(node -p "require('./$code/setting.json').backend.executable")
+            case "$name" in *[!A-Za-z0-9._-]*|''|.*) echo "eseguibile non valido: $name"; exit 1;; esac
+            echo "rust=true" >> "$GITHUB_OUTPUT"
+            echo "name=$name" >> "$GITHUB_OUTPUT"
+          else
+            echo "rust=false" >> "$GITHUB_OUTPUT"
+          fi
+
+  build:
+    needs: meta
+    if: needs.meta.outputs.rust == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-22.04, target: x86_64-unknown-linux-gnu }
+          - { os: ubuntu-22.04-arm, target: aarch64-unknown-linux-gnu }
+          - { os: macos-latest, target: aarch64-apple-darwin }
+          - { os: windows-latest, target: x86_64-pc-windows-msvc }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ matrix.target }}
+      - name: Eseguibile
+        shell: bash
+        env:
+          NAME: ${{ needs.meta.outputs.name }}
+          TARGET: ${{ matrix.target }}
+        run: |
+          cargo build --release --locked --target "$TARGET" --bin "$NAME"
+          mkdir -p dist
+          case "$TARGET" in
+            *windows*) cp "target/$TARGET/release/$NAME.exe" "dist/$NAME-$TARGET.exe";;
+            *) cp "target/$TARGET/release/$NAME" "dist/$NAME-$TARGET";;
+          esac
+          ls -la dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.target }}
+          path: dist/*
+
+  publish:
+    needs: [meta, build]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Release del tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          cd dist
+          sha256sum * > SHA256SUMS
+          cat SHA256SUMS
+          code=${TAG%@*}; version=${TAG#*@}
+          # note: la sezione della versione nel CHANGELOG dell'estensione
+          awk -v v="$version" '/^## /{p = index($0, "[" v "]") > 0; next} p' "../$code/CHANGELOG.md" > ../notes.md || true
+          gh release create "$TAG" * --title "$TAG" --notes-file ../notes.md --verify-tag

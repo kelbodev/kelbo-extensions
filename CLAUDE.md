@@ -6,3 +6,4 @@ Official Kelbo extensions: one folder per extension, catalog in `index.json`. Th
 - Every change to an extension goes in the `## [Unreleased]` section of its `CHANGELOG.md`; releases only through `npm run release <code> <level>` (version, changelog, catalog, tag `<code>@<version>`).
 - After changing a manifest run `npm run catalog` and commit `index.json`.
 - Tests: `npm test`; each extension's tests use `require('kelbo/testkit')` and start Kelbo with the extension installed (`{ install: [path.join(__dirname, '..')] }`).
+- Extensions rewritten in Rust (Kelbo 3 only, README "Extensions in Rust"): crate in the folder, member of the root Cargo workspace; tests with `require('../../scripts/testkit3')` (`KELBO_SERVER`, `KELBO3_EXTENSIONS`); compare the raw answers with the JavaScript version before removing it. Before committing: `cargo fmt --all`, `cargo clippy --workspace --all-targets -- -D warnings`, and `Cargo.lock` without local path patches.

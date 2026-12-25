@@ -69,6 +69,16 @@ ln -s "$PWD/pm2" ~/.kelbo/extensions/pm2     # then restart Kelbo, or reload it 
 
 The extension contract (manifest, backend and frontend `ctx`, configuration, translations, test kit) is in Kelbo's [docs/EXTENSIONS.md](https://github.com/kelbodev/kelbo/blob/main/docs/EXTENSIONS.md).
 
+## Extensions in Rust (Kelbo 3)
+
+An extension can be rewritten in Rust for Kelbo 3: same routes, answers, errors, configuration sections and translations, with the backend as a small executable of its own instead of a Node.js module. Done: `toolbox`.
+
+- The crate is in the extension's folder (`Cargo.toml`, `src/main.rs`, a member of the root Cargo workspace) and uses `kelbo-ext` and `kelbo-ext-process` of [extensions-rs](https://github.com/kelbodev/extensions-rs): `fn main() { kelbo_ext_process::run(|ctx| Box::new(MyExtension { ctx })) }`.
+- The manifest says `"kelbo": ">=3"` and `"kelbo3": "<range of Kelbo 3 versions>"`, and `"backend": { "executable": "<name>", "module": "kelbo2.js", "routes": [...] }`. `kelbo2.js` is a stub never loaded: Kelbo 2 wants a valid `backend.module` before it reads the range, then skips the version and installs the last JavaScript one, so Kelbo 2 users keep that.
+- The executable is `bin/<name>` in the folder, not committed: the `Release` workflow builds it for Linux x86_64 and arm64, macOS arm64 and Windows x86_64 when the tag `<code>@<version>` is pushed and attaches it to the tag's GitHub release (`<name>-<target>[.exe]`, `SHA256SUMS`), where Kelbo 3 downloads it from when installing.
+- Tests use `require('../../scripts/testkit3')`: the Kelbo 2 test kit with Kelbo 3 as the server (`KELBO_SERVER`, or `../core-rs/target/release/kelbo`) and its built-in extensions (`KELBO3_EXTENSIONS`, or `../extensions-rs`); `build(dir)` compiles the executable into `bin/`. Without Kelbo 3 they are skipped; the CI job `kelbo3` runs them, with `cargo fmt`, `clippy` and `cargo test`.
+- A rewrite must answer exactly as the JavaScript it replaces: run its tests against Kelbo 3 with the JavaScript version first, then with the Rust one, and compare the raw answers.
+
 ## Adding an extension
 
 1. Create a folder named as the extension `code`, with `setting.json` (`version` and `devdock` are required), the backend and frontend files, `i18n/it.json` and `i18n/en.json`, `CHANGELOG.md` with an `## [Unreleased]` section, and `tests/` (they use `require('kelbo/testkit')`: `startServer(config, { install: [path.join(__dirname, '..')] })` starts Kelbo with the extension installed, `i18nProblems(dir)` checks its translations).
@@ -83,7 +93,7 @@ npm run release <code> <patch|minor|major>        # e.g. npm run release pm2 min
 git push origin HEAD <code>@<version>             # or add --push to the command above
 ```
 
-The script refuses to run with uncommitted changes or an empty `[Unreleased]` section; it bumps the version in `setting.json` (and `package.json`), turns `[Unreleased]` into the new version in `CHANGELOG.md`, regenerates `index.json`, commits and creates the annotated tag `<code>@<version>`.
+The script refuses to run with uncommitted changes or an empty `[Unreleased]` section; it bumps the version in `setting.json` (and `package.json`, or `Cargo.toml` and `Cargo.lock` for an extension in Rust), turns `[Unreleased]` into the new version in `CHANGELOG.md`, regenerates `index.json`, commits and creates the annotated tag `<code>@<version>`.
 
 ## License
 

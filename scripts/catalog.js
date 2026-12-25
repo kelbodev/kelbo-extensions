@@ -21,7 +21,7 @@ function build() {
     try { m = validateManifest(raw, folder); } catch (e) { throw new Error(`${folder}: ${e.message}`); }
     return {
       code: m.code, name: m.name, description: m.description || '', icon: m.icon || null,
-      version: m.version, kelbo: m.kelbo, kinds: extensionKinds(m), repo: REPO, path: folder,
+      version: m.version, kelbo: m.kelbo, ...(raw.kelbo3 ? { kelbo3: raw.kelbo3 } : {}), kinds: extensionKinds(m), repo: REPO, path: folder,
       // addon: un host (oggetto) o più host (lista), come nel manifest
       ...(m.addon ? (() => {
         const parts = (m.addons || [m.addon]).map(a => ({ host: a.host, version: a.version, ...(a.optional ? { optional: true } : {}) }));

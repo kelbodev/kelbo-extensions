@@ -5,9 +5,12 @@ const { test, before, after } = require('node:test');
 const assert = require('node:assert/strict');
 const path = require('path');
 const { pathToFileURL } = require('url');
-const { startServer, i18nProblems } = require('kelbo/testkit');
+const kit = require('../../scripts/testkit3');
+// in Rust (2.x): Kelbo 3 con l'eseguibile compilato; senza Kelbo 3 i test si saltano
+if (kit.missing) { test('toolbox', { skip: kit.missing }, () => {}); return; }
+const { startServer, i18nProblems } = kit;
 
-const EXT = path.join(__dirname, '..');
+const EXT = kit.build(path.join(__dirname, '..'));
 const load = () => import(pathToFileURL(path.join(EXT, 'view.js')).href);
 let srv;
 before(async () => { srv = await startServer({ projects: [] }, { install: [EXT] }); });
