@@ -1,6 +1,6 @@
 [package]
 name = "kelbo-db-diagram"
-version = "1.2.0"
+version = "2.0.0"
 description = "ER diagram for Kelbo 3: table positions of every diagram"
 edition.workspace = true
 license.workspace = true

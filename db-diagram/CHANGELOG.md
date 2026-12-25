@@ -4,6 +4,8 @@ All notable changes to the `db-diagram` extension. The format follows [Keep a Ch
 
 ## [Unreleased]
 
+## [2.0.0] - 2026-12-25
+
 ### Changed
 - **Kelbo 3 only.** The backend is rewritten in Rust (`src/main.rs`, executable `kelbo-db-diagram`, downloaded by Kelbo 3 from the release of the tag): same routes, answers, errors and `dbDiagrams` section (validation, merge on import, oldest diagrams dropped past 300) as 1.2.0, compared request by request, `Math.round` of the positions included. Kelbo 2 keeps installing 1.2.0.
 
