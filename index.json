@@ -298,7 +298,7 @@
         "en": "MongoDB client: connections with passwords in the vault, mongosh editor, documents as JSON or table, changes always confirmed, collections and indexes, JSON/CSV/script export"
       },
       "icon": "leaf",
-      "version": "1.6.0",
+      "version": "2.0.0",
       "kelbo": ">=3",
       "kelbo3": ">=3.0.0-alpha.5",
       "kinds": [

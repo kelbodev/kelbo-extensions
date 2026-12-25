@@ -4,6 +4,8 @@ All notable changes to the `mongo-client` extension. The format follows [Keep a 
 
 ## [Unreleased]
 
+## [2.0.0] - 2026-12-25
+
 ### Changed
 - **Kelbo 3 only.** The backend is rewritten in Rust (`src/main.rs`, `src/runner.rs`, `src/mongosh.rs`, `src/ejson.rs`, executable `kelbo-mongo-client`, downloaded by Kelbo 3 from the release of the tag) on the official MongoDB Rust driver: same routes, answers, errors, confirmation tokens, export downloads (JSON, CSV, mongosh script), `mongoConnections` and `mongoFolders` sections, vault handling and MCP tools as 1.6.0, compared request by request against the JavaScript version on a real `mongod`. The commands sent to the server are the ones the Node.js driver sends (find, aggregate, count, bulk writes, indexes, collections), and Extended JSON, the mongosh parser, `Decimal128` and date parsing follow js-bson and V8, error messages included. Needs Kelbo 3.0.0-alpha.5. Kelbo 2 keeps installing 1.6.0.
 - Known differences, from the driver or the runtime rather than the extension: error messages of the driver (an unreachable server says `I/O error: Connection refused (os error 111)` instead of `connect ECONNREFUSED 127.0.0.1:1`; server selection and authentication messages are worded by the Rust driver); invalid JSON is reported with the Rust parser's message (`key must be a string (line 1 column 2)`), line and column unchanged; whole doubles between 2^64 and 10^21 come out in exponent form (`1e+20`); `ISODate(...)`, `new Date(...)` and `$date` strings accept the ISO 8601 forms only (V8 also read some non-standard date formats); lone UTF-16 surrogates in strings become U+FFFD; the order of the BSON types listed for a field in *Structure* follows the random sample, as before.
