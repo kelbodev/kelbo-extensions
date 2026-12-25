@@ -4,11 +4,6 @@ All notable changes to the `terminal` extension. The format follows [Keep a Chan
 
 ## [Unreleased]
 
-## [2.0.0] - 2026-12-25
-
-### Changed
-- **Kelbo 3 only.** The backend is rewritten in Rust (`src/main.rs`, executable `kelbo-terminal`, downloaded by Kelbo 3 from the release of the tag): shells run in a pseudo-terminal through `portable-pty` instead of `@lydell/node-pty`, with the same routes, answers (JSON key order included), errors, `terminalAgents` section, output kept for reconnecting pages and 8 ms output batching as 1.2.0, compared request by request. xterm.js 6.0.0 and its fit add-on are now files of the extension (`vendor/`, with xterm.js's licence) instead of npm dependencies, so the extension has no `package.json`; `GET /vendor/:file` is a download route serving them. Kelbo 2 keeps installing 1.2.0. The page and the editor add-on do not change.
-
 ## [1.2.0] - 2026-12-23
 
 ### Added

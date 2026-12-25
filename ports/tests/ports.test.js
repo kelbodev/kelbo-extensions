@@ -3,13 +3,9 @@ const { test, before, after } = require('node:test');
 const assert = require('node:assert/strict');
 const path = require('path');
 const { spawn } = require('child_process');
-const kit = require('../../scripts/testkit3');
-// in Rust: Kelbo 3 con l'eseguibile compilato; senza Kelbo 3 i test si saltano
-if (kit.missing) { test('ports', { skip: kit.missing }, () => {}); return; }
-const { startServer, tmpDir, makeRepo } = kit;
+const { startServer, tmpDir, makeRepo } = require('kelbo/testkit');
 
-// l'estensione sotto test, installata nel Kelbo di prova (JS_BASELINE: la versione JavaScript)
-const EXT = process.env.JS_BASELINE ? path.join(__dirname, '..') : kit.build(path.join(__dirname, '..'));
+const EXT = path.join(__dirname, '..'); // l'estensione sotto test, installata nel Kelbo di prova
 
 const listenScript = port => `require('http').createServer((q, r) => r.end('ok')).listen(${port}, '127.0.0.1')`;
 const freePort = () => new Promise(r => { const s = require('net').createServer().listen(0, '127.0.0.1', () => { const { port } = s.address(); s.close(() => r(port)); }); });

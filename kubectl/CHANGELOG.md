@@ -4,11 +4,6 @@ All notable changes to the `kubectl` extension. The format follows [Keep a Chang
 
 ## [Unreleased]
 
-## [2.0.0] - 2026-12-25
-
-### Changed
-- **Kelbo 3 only.** The backend is rewritten in Rust (`src/main.rs` and `src/kube.rs`, executable `kelbo-kubectl`, downloaded by Kelbo 3 from the release of the tag): same routes, answers, errors, SSE streams (pod watch, logs), `kubectl` section (validation, merge on import), MCP tools and "Kubernetes port-forward" tunnel transport (fields, validation, following the deployment of a replaced pod) as 1.0.0, compared request by request against the fake kubectl of the tests. Needs Kelbo 3.0.0-alpha.5, which gives the transport's `502` and `503` errors to the Tunnels section with this extension's messages. Kelbo 2 keeps installing 1.0.0.
-
 ## [1.0.0] - 2026-11-13
 
 ### Added

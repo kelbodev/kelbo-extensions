@@ -39,15 +39,9 @@ fs.writeFileSync(changelogFile, changelog.replace('## [Unreleased]\n', `## [Unre
 fs.writeFileSync(settingFile, fs.readFileSync(settingFile, 'utf8').replace(/("version"\s*:\s*")[^"]+(")/, `$1${version}$2`));
 const pkgFile = path.join(dir, 'package.json');
 if (fs.existsSync(pkgFile)) fs.writeFileSync(pkgFile, fs.readFileSync(pkgFile, 'utf8').replace(/("version"\s*:\s*")[^"]+(")/, `$1${version}$2`));
-// estensione in Rust: versione del crate e Cargo.lock (la release del tag compila con --locked)
-const cargoFile = path.join(dir, 'Cargo.toml');
-if (fs.existsSync(cargoFile)) {
-  fs.writeFileSync(cargoFile, fs.readFileSync(cargoFile, 'utf8').replace(/^(version\s*=\s*")[^"]+(")/m, `$1${version}$2`));
-  execFileSync('cargo', ['update', '--workspace', '--offline'], { cwd: ROOT, stdio: 'inherit' });
-}
 
 execFileSync(process.execPath, [path.join(__dirname, 'catalog.js')], { cwd: ROOT, stdio: 'inherit' });
-git('add', '-A', code, 'index.json', ...(fs.existsSync(cargoFile) ? ['Cargo.lock'] : []));
+git('add', '-A', code, 'index.json');
 git('commit', '-m', `${code} ${version}`);
 git('tag', '-a', tag, '-m', `${code} ${version}`);
 console.log(`Creato il tag ${tag}`);

@@ -3,13 +3,9 @@
 const { test, before, after } = require('node:test');
 const assert = require('node:assert/strict');
 const path = require('path');
-const kit = require('../../scripts/testkit3');
-// in Rust: Kelbo 3 con l'eseguibile compilato; senza Kelbo 3 i test si saltano
-if (kit.missing) { test('mongo-client mongo', { skip: kit.missing }, () => {}); return; }
-const { startServer, mcpClient, tmpDir, i18nProblems } = kit;
+const { startServer, mcpClient } = require('kelbo/testkit');
 
-const DIR = path.join(__dirname, '..');
-const EXT = process.env.JS_BASELINE ? DIR : kit.build(DIR);
+const EXT = path.join(__dirname, '..');
 let mongod = null, srv, mcp, skipReason = null;
 
 before(async () => {

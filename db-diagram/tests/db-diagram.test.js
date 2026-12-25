@@ -5,10 +5,7 @@ const { test, before, after } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');
 const path = require('path');
-const kit = require('../../scripts/testkit3');
-// in Rust: Kelbo 3 con l'eseguibile compilato; senza Kelbo 3 i test si saltano
-if (kit.missing) { test('db-diagram', { skip: kit.missing }, () => {}); return; }
-const { startServer, tmpDir, i18nProblems } = kit;
+const { startServer, tmpDir, i18nProblems } = require('kelbo/testkit');
 
 const EXT = path.join(__dirname, '..');
 let m; // modulo del frontend (ESM)
@@ -33,7 +30,7 @@ before(async () => {
     CREATE TABLE orders (id INTEGER PRIMARY KEY, customer_id INTEGER NOT NULL REFERENCES customers(id), total NUMERIC(10,2));
     CREATE VIEW v_orders AS SELECT o.id, c.email FROM orders o JOIN customers c ON c.id = o.customer_id;`);
   db.close();
-  srv = await startServer({ projects: [] }, { install: [...[path.join(EXT, '..', 'db-sqlite'), EXT].map(d => (process.env.JS_BASELINE ? d : kit.build(d)))] });
+  srv = await startServer({ projects: [] }, { install: [path.join(EXT, '..', 'db-sqlite'), EXT] });
   await api('POST', '/api/core/vault/init', { password: 'master-password-er' });
   const r = await api('POST', '/api/ext/db-client/connections', { id: 'shop', label: 'Shop', type: 'sqlite', file: path.join(dir, 'shop.sqlite') });
   assert.equal(r.status, 200, r.text);

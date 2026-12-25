@@ -4,11 +4,6 @@ All notable changes to the `script` extension. The format follows [Keep a Change
 
 ## [Unreleased]
 
-## [2.0.0] - 2026-12-25
-
-### Changed
-- **Kelbo 3 only.** The backend is rewritten in Rust (`src/main.rs`, executable `kelbo-script`, downloaded by Kelbo 3 from the release of the tag): same routes, answers (JSON key order included), errors, `scriptPrescripts` and `scriptVariants` sections (validation, merge on import, re-encryption on a master password change, reset), `processes` event, `processes` service, MCP tools and `scripts` trait detection as 1.7.0, compared request by request (script discovery and ordering, runners, every invalid request, runs with arguments, prescripts with the vault unlocked and locked, copies, output streams with `Last-Event-ID`, restart, stop). Scripts in JavaScript and TypeScript run with the `node` of the PATH (in Kelbo 2 the one running Kelbo). Kelbo 2 keeps installing 1.7.0.
-
 ## [1.7.0] - 2026-12-24
 
 ### Changed

@@ -10,9 +10,9 @@ Official extensions for [Kelbo](https://github.com/kelbodev/kelbo), the local de
 | 📜 Scripts | [`script`](script) | Scripts of the projects' `bin`, `scripts`, `tools`, `deploy`… folders and root (JavaScript, TypeScript, shell, fish, PowerShell, `#!` files) run as tracked processes like npm scripts: live output in the bottom panel, stop, restart, arguments, copies of a script with their own name and arguments (Kelbo 2.18 or later) |
 | 📝 Notes | [`notes`](notes) | To-do lists and sticky notes per project (plus *General*), encrypted with the master password, placed and resized freely on one board: lists of items to check, reorderable, with the open items on the tab; coloured notes saved automatically |
 | 📄 Swagger | [`swagger`](swagger) | Preview of an OpenAPI `.yaml`/`.json` file loaded from disk (Swagger UI from CDN); with the Editor also next to the specification being edited |
-| 🐘 PostgreSQL | [`db-postgres`](db-postgres) | PostgreSQL engine for the Database section: schemas, queries, data, table designer, migrations (Kelbo 2.30 or later; on Kelbo 3 without Node.js) |
-| 🗄️ SQL Server | [`db-mssql`](db-mssql) | Microsoft SQL Server engine for the Database section: schemas, queries, data, table designer, migrations (Kelbo 2.30 or later; on Kelbo 3 without Node.js) |
-| 🪶 SQLite | [`db-sqlite`](db-sqlite) | SQLite engine for the Database section: `.sqlite`/`.db` files of the projects, queries, data, table designer, migrations (Kelbo 2.30 and Node 22.13 or later; on Kelbo 3 SQLite is built in) |
+| 🐘 PostgreSQL | [`db-postgres`](db-postgres) | PostgreSQL engine for the Database section: schemas, queries, data, table designer, migrations (Kelbo 2.30 or later) |
+| 🗄️ SQL Server | [`db-mssql`](db-mssql) | Microsoft SQL Server engine for the Database section: schemas, queries, data, table designer, migrations (Kelbo 2.30 or later) |
+| 🪶 SQLite | [`db-sqlite`](db-sqlite) | SQLite engine for the Database section: `.sqlite`/`.db` files of the projects, queries, data, table designer, migrations (Kelbo 2.30 and Node 22.13 or later) |
 | 🏛️ Oracle | [`db-oracle`](db-oracle) | Oracle Database engine for the Database section: schemas, queries and PL/SQL blocks, data, table designer, migrations (Thin mode, no Instant Client; Kelbo 2.30 or later) |
 | 🅰️ Angular CLI | [`angular-cli`](angular-cli) | Angular CLI generators of the Angular workspaces with a form from their options and a preview of the files before writing them; `ng add`, `ng update`, dashboard widget, MCP tools (Kelbo 2.31 or later) |
 | 🧮 Calculator | [`calculator`](calculator) | Calculator in a floating window that doesn't block the page, opened from the header of every output and from the database toolbar; numbers in the outputs go to it with a click, those in the database cells with a right-click. Expressions with parentheses, powers, remainder, functions, `0x`/`0b` numbers, hex and binary of the result, history; the calculator button in the right bar opens it too; an add-on of the core (Kelbo 2.54 or later) |
@@ -69,15 +69,7 @@ ln -s "$PWD/pm2" ~/.kelbo/extensions/pm2     # then restart Kelbo, or reload it 
 
 The extension contract (manifest, backend and frontend `ctx`, configuration, translations, test kit) is in Kelbo's [docs/EXTENSIONS.md](https://github.com/kelbodev/kelbo/blob/main/docs/EXTENSIONS.md).
 
-## Extensions in Rust (Kelbo 3)
-
-An extension can be rewritten in Rust for Kelbo 3: same routes, answers, errors, configuration sections and translations, with the backend as a small executable of its own instead of a Node.js module. Done: `toolbox`, `notes`, `terminal`, `color-picker`, `editor`, `ports`, `pm2`, `monitor`, `script`, `db-diagram`, `angular-cli`, `kubectl`, `mongo-client` (on the official MongoDB Rust driver), `db-sqlite` (SQLite built in, served to `db-client` as a `db-engine` provider), `db-postgres` (its own client of the PostgreSQL protocol, served the same way), `db-mssql` (its own client of the TDS protocol, served the same way). `docker` stays JavaScript (its compose editor needs the npm `yaml` library, with no Rust equivalent that keeps comments and layout the same way), as does `db-oracle`; both run on Kelbo 3 through its Node.js host.
-
-- The crate is in the extension's folder (`Cargo.toml`, `src/main.rs`, a member of the root Cargo workspace) and uses `kelbo-ext` and `kelbo-ext-process` of [extensions-rs](https://github.com/kelbodev/extensions-rs): `fn main() { kelbo_ext_process::run(|ctx| Box::new(MyExtension { ctx })) }`.
-- The manifest says `"kelbo": ">=3"` and `"kelbo3": "<range of Kelbo 3 versions>"`, and `"backend": { "executable": "<name>", "module": "kelbo2.js", "routes": [...] }`. `kelbo2.js` is a stub never loaded: Kelbo 2 wants a valid `backend.module` before it reads the range, then skips the version and installs the last JavaScript one, so Kelbo 2 users keep that.
-- The executable is `bin/<name>` in the folder, not committed: the `Release` workflow builds it for Linux x86_64 and arm64, macOS arm64 and Windows x86_64 when the tag `<code>@<version>` is pushed and attaches it to the tag's GitHub release (`<name>-<target>[.exe]`, `SHA256SUMS`), where Kelbo 3 downloads it from when installing.
-- Tests use `require('../../scripts/testkit3')`: the Kelbo 2 test kit with Kelbo 3 as the server (`KELBO_SERVER`, or `../core-rs/target/release/kelbo`) and its built-in extensions (`KELBO3_EXTENSIONS`, or `../extensions-rs`); `build(dir)` compiles the executable into `bin/`. Without Kelbo 3 they are skipped; the CI job `kelbo3` runs them, with `cargo fmt`, `clippy` and `cargo test`.
-- A rewrite must answer exactly as the JavaScript it replaces: run its tests against Kelbo 3 with the JavaScript version first, then with the Rust one, and compare the raw answers.
+These are the extensions for Kelbo 2. Kelbo 3 runs them too (the JavaScript ones through its Node.js host); the versions rewritten in Rust for Kelbo 3 (`toolbox`, `notes`, `terminal`, `color-picker`, `editor`, `ports`, `pm2`, `monitor`, `script`, `db-diagram`, `angular-cli`, `kubectl`, `mongo-client`, `db-sqlite`, `db-postgres`, `db-mssql`) are in `installable/` of [extensions-rs](https://github.com/kelbodev/extensions-rs).
 
 ## Adding an extension
 
@@ -93,7 +85,7 @@ npm run release <code> <patch|minor|major>        # e.g. npm run release pm2 min
 git push origin HEAD <code>@<version>             # or add --push to the command above
 ```
 
-The script refuses to run with uncommitted changes or an empty `[Unreleased]` section; it bumps the version in `setting.json` (and `package.json`, or `Cargo.toml` and `Cargo.lock` for an extension in Rust), turns `[Unreleased]` into the new version in `CHANGELOG.md`, regenerates `index.json`, commits and creates the annotated tag `<code>@<version>`.
+The script refuses to run with uncommitted changes or an empty `[Unreleased]` section; it bumps the version in `setting.json` (and `package.json`), turns `[Unreleased]` into the new version in `CHANGELOG.md`, regenerates `index.json`, commits and creates the annotated tag `<code>@<version>`.
 
 ## License
 

@@ -3,12 +3,9 @@
 const { test, before, after } = require('node:test');
 const assert = require('node:assert/strict');
 const path = require('path');
-const kit = require('../../scripts/testkit3');
-// in Rust (2.x): Kelbo 3 con l'eseguibile compilato; senza Kelbo 3 i test si saltano
-if (kit.missing) { test('notes', { skip: kit.missing }, () => {}); return; }
-const { startServer, tmpDir } = kit;
+const { startServer, tmpDir } = require('kelbo/testkit');
 
-const EXT = kit.build(path.join(__dirname, '..'));
+const EXT = path.join(__dirname, '..');
 let srv;
 before(async () => {
   srv = await startServer({ projects: [{ id: 'shop', label: 'Shop', path: tmpDir() }] }, { install: [EXT] });
@@ -117,4 +114,23 @@ test('cambio della master password: contenuto ri-cifrato e ancora leggibile; res
   assert.equal((await api('POST', '/vault/reset', { confirm: 'RESET' })).status, 200);
   assert.deepEqual(srv.readConfig().notesBoards, []);
 });
-// le bacheche della 1.x (senza posizioni) sono nei test Rust di src/main.rs
+
+test('bacheche della 1.x: liste e note ricevono una posizione, le note larghe in colonne diventano px', () => {
+  // backend con un vault finto che restituisce una bacheca salvata dalla 1.1 (senza posizioni)
+  const legacy = { lists: [{ id: 'l1', title: 'A', items: [] }], notes: [{ id: 'n1', text: 'x', color: 'blue', w: 2, h: 200 }, { id: 'n2', text: 'y' }] };
+  const ctx = {
+    lib: { validate: { KEY_RE: /^[A-Za-z0-9_-]{1,64}$/ } },
+    vault: { register() {}, isBox: () => true, state: () => 'unlocked', decrypt: () => JSON.stringify(legacy) },
+    config: { get: () => [{ board: '@general', box: {} }] },
+    projects: { get: () => null },
+    error: (status, code) => Object.assign(new Error(code), { status, code }),
+  };
+  ctx.error.config = ctx.error;
+  const notes = require('../server.js')(ctx);
+  let body;
+  notes.handlers.getBoard({ params: { board: '@general' } }, { json: b => { body = b; } });
+  const [l1] = body.lists, [n1, n2] = body.notes;
+  assert.deepEqual([l1.x, l1.y, l1.w], [20, 20, 280]);
+  assert.deepEqual([n1.x, n1.y, n1.w, n1.h], [320, 20, 500, 250]); // 2 colonne → 500 px, testo 200 + barra e piede
+  assert.deepEqual([n2.x, n2.w, n2.h], [620, 240, 180]);
+});

@@ -4,11 +4,6 @@ All notable changes to the `ports` extension. The format follows [Keep a Changel
 
 ## [Unreleased]
 
-## [2.0.0] - 2026-12-25
-
-### Changed
-- **Kelbo 3 only.** The backend is rewritten in Rust (`src/main.rs`, executable `kelbo-ports`, downloaded by Kelbo 3 from the release of the tag): same routes, answers (JSON key order included), errors and MCP tool as 1.3.1, compared request by request with ports held by Kelbo itself, by an npm script, by a PM2 process, by a process that ignores SIGTERM and by any other process (list, stop, forced stop, every refusal). The npm, PM2 and tunnel links use the services of those extensions in Rust (`pm2` from its version for Kelbo 3). Kelbo 2 keeps installing 1.3.1.
-
 ## [1.3.1] - 2026-12-21
 
 ### Fixed

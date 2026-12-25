@@ -4,10 +4,9 @@
     "en": "Notes"
   },
   "code": "notes",
-  "version": "2.0.0",
-  "kelbo": ">=3",
-  "kelbo3": ">=3.0.0-alpha.5",
-  "devdock": ">=3",
+  "version": "1.7.1",
+  "kelbo": "^2.26",
+  "devdock": "^2.26",
   "description": {
     "it": "To-do e note per progetto: liste di frasi da spuntare e note tipo post-it, cifrate con la master password",
     "en": "To-dos and notes per project: lists of items to check and sticky notes, encrypted with the master password"
@@ -37,8 +36,7 @@
     }
   ],
   "backend": {
-    "executable": "kelbo-notes",
-    "module": "kelbo2.js",
+    "module": "server.js",
     "routes": [
       {
         "method": "GET",

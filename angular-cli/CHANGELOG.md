@@ -4,11 +4,6 @@ All notable changes to the `angular-cli` extension. The format follows [Keep a C
 
 ## [Unreleased]
 
-## [2.0.0] - 2026-12-25
-
-### Changed
-- **Kelbo 3 only.** The backend is rewritten in Rust (`src/main.rs` and `src/angular.rs`, executable `kelbo-angular-cli`, downloaded by Kelbo 3 from the release of the tag): same routes, answers, errors, SSE streams, recent generators and MCP tools as 1.1.3, compared request by request against the fake CLI of the tests. The project's CLI (`node_modules/@angular/cli`) now runs with the `node` found on the PATH, since there is no Kelbo Node.js process to reuse. The rules once tested directly on `angular.js` are now tested through the routes. Kelbo 2 keeps installing 1.1.3.
-
 ## [1.1.3] - 2026-12-14
 
 ### Fixed

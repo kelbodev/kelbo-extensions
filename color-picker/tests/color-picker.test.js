@@ -4,12 +4,10 @@ const { test, before, after } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');
 const path = require('path');
-const kit = require('../../scripts/testkit3');
-// in Rust (2.x): Kelbo 3 con l'eseguibile compilato; senza Kelbo 3 i test si saltano
-if (kit.missing) { test('color-picker', { skip: kit.missing }, () => {}); return; }
-const { startServer, tmpDir, mcpClient, i18nProblems } = kit;
+const { startServer, tmpDir, mcpClient, i18nProblems } = require('kelbo/testkit');
+const { colorsIn } = require('../server');
 
-const EXT = process.env.JS_BASELINE ? path.join(__dirname, '..') : kit.build(path.join(__dirname, '..'));
+const EXT = path.join(__dirname, '..');
 let srv, mcp, dir;
 const api = (method, p, body) => srv.request(method, `/api/ext/color-picker${p}`, body !== undefined ? { body } : {});
 const write = (rel, text) => { const f = path.join(dir, ...rel.split('/')); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, text); };
@@ -28,7 +26,12 @@ after(async () => { await mcp?.close(); await srv?.stop(); });
 
 test('traduzioni', () => assert.deepEqual(i18nProblems(EXT), []));
 
-// i colori nel testo (hex, rgb, hsl, nomi delle variabili) sono nei test Rust di src/main.rs
+test('colori nel testo: hex, rgb, hsl, nomi delle variabili; niente ancore e numeri', () => {
+  const found = colorsIn('--brand: #3b82f6;\n$x:#FFF; @y: rgba(0, 0, 0, .5);\n<a href="#top">fix #123</a> id="a#abc" c:#33669980');
+  assert.deepEqual(found, [
+    { hex: '#3b82f6', line: 1, name: '--brand' }, { hex: '#ffffff', line: 2, name: '$x' }, { hex: '#00000080', line: 2, name: '@y' }, { hex: '#33669980', line: 3 },
+  ]);
+});
 
 test('colori del progetto: conteggio, file, variabili; node_modules e dist esclusi', async () => {
   const r = await api('GET', '/projects/web/colors');

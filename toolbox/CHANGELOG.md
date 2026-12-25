@@ -4,11 +4,6 @@ All notable changes to the `toolbox` extension. The format follows [Keep a Chang
 
 ## [Unreleased]
 
-## [2.0.0] - 2026-12-25
-
-### Changed
-- **Kelbo 3 only.** The backend is rewritten in Rust (`src/main.rs`, executable `kelbo-toolbox`, downloaded by Kelbo 3 from the release of the tag): same routes, answers and errors as 1.5.0 (compared request by request). Kelbo 2 keeps installing 1.5.0. The panel and the add-ons do not change.
-
 ## [1.5.0] - 2026-11-23
 
 ### Added

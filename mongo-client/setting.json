@@ -4,10 +4,9 @@
     "en": "MongoDB"
   },
   "code": "mongo-client",
-  "version": "2.0.0",
-  "kelbo": ">=3",
-  "kelbo3": ">=3.0.0-alpha.5",
-  "devdock": ">=3",
+  "version": "1.6.0",
+  "kelbo": "^2.26",
+  "devdock": "^2.26",
   "description": {
     "it": "Client MongoDB: connessioni con password nel vault, editor mongosh, documenti in JSON o tabella, modifiche sempre confermate, collezioni e indici, export JSON/CSV/script",
     "en": "MongoDB client: connections with passwords in the vault, mongosh editor, documents as JSON or table, changes always confirmed, collections and indexes, JSON/CSV/script export"
@@ -45,8 +44,7 @@
     }
   ],
   "backend": {
-    "executable": "kelbo-mongo-client",
-    "module": "kelbo2.js",
+    "module": "server.js",
     "routes": [
       {
         "method": "GET",
@@ -126,8 +124,7 @@
       {
         "method": "POST",
         "path": "/connections/:id/export",
-        "handler": "exportDocuments",
-        "download": true
+        "handler": "exportDocuments"
       },
       {
         "method": "POST",

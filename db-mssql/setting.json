@@ -4,13 +4,12 @@
     "en": "SQL Server"
   },
   "code": "db-mssql",
-  "version": "2.0.0",
-  "kelbo": ">=3",
-  "kelbo3": ">=3.0.0-alpha.5",
-  "devdock": ">=3",
+  "version": "1.0.0",
+  "kelbo": "^2.30",
+  "devdock": "^2.30",
   "description": {
-    "it": "Motore Microsoft SQL Server per la sezione Database: schemi, query, dati, designer delle tabelle e migration (client SQL Server incluso, senza Node.js; autenticazione SQL)",
-    "en": "Microsoft SQL Server engine for the Database section: schemas, queries, data, table designer and migrations (SQL Server client built in, no Node.js; SQL authentication)"
+    "it": "Motore Microsoft SQL Server per la sezione Database: schemi, query, dati, designer delle tabelle e migration (driver mssql, autenticazione SQL)",
+    "en": "Microsoft SQL Server engine for the Database section: schemas, queries, data, table designer and migrations (mssql driver, SQL authentication)"
   },
   "color": "#cc2927",
   "icon": "database",
@@ -29,7 +28,6 @@
     }
   ],
   "backend": {
-    "executable": "kelbo-db-mssql",
-    "module": "kelbo2.js"
+    "module": "server.js"
   }
 }

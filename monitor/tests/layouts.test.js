@@ -2,14 +2,10 @@
 const { test, before, after } = require('node:test');
 const assert = require('node:assert/strict');
 const path = require('path');
-const kit = require('../../scripts/testkit3');
-// in Rust: Kelbo 3 con l'eseguibile compilato; senza Kelbo 3 i test si saltano
-if (kit.missing) { test('monitor', { skip: kit.missing }, () => {}); return; }
-const { startServer } = kit;
-const EXT = process.env.JS_BASELINE ? path.join(__dirname, '..') : kit.build(path.join(__dirname, '..'));
+const { startServer } = require('kelbo/testkit');
 
 let srv;
-before(async () => { srv = await startServer({ projects: [] }, { install: [EXT] }); });
+before(async () => { srv = await startServer({ projects: [] }, { install: [path.join(__dirname, '..')] }); });
 after(() => srv?.stop());
 
 const api = (m, p, body) => srv.request(m, `/api/ext/monitor${p}`, body !== undefined ? { body } : {});

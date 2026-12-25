@@ -4,11 +4,15 @@
   "description": "Official Kelbo extensions and catalog: one folder per extension, installable from the Kelbo Extensions panel",
   "license": "Apache-2.0",
   "workspaces": [
+    "db-mssql",
     "db-oracle",
+    "db-postgres",
+    "db-sqlite",
     "docker",
     "lsp-angular",
     "lsp-php",
     "lsp-typescript",
+    "mongo-client",
     "terminal"
   ],
   "scripts": {
@@ -25,7 +29,6 @@
     "@angular/core": "22.3.4",
     "kelbo": "github:kelbodev/kelbo#main",
     "mongodb-memory-server": "^11.3.0",
-    "pg": "^8.13.0",
     "rxjs": "7.8.2",
     "typescript": "5.9.3",
     "typescript-7": "npm:typescript@7.1.2"

@@ -4,11 +4,6 @@ All notable changes to the `color-picker` extension. The format follows [Keep a 
 
 ## [Unreleased]
 
-## [2.0.0] - 2026-12-25
-
-### Changed
-- **Kelbo 3 only.** The backend is rewritten in Rust (`src/main.rs`, executable `kelbo-color-picker`, downloaded by Kelbo 3 from the release of the tag): same routes, answers (JSON key order included), errors, MCP tools, `colorPalettes` section (rules and merge on import), project links and colour scan of a project's files as 1.1.0, compared request by request on a project with every kind of colour and file the scan knows. The colour math of the panel stays in `view.js`. Kelbo 2 keeps installing 1.1.0.
-
 ## [1.1.0] - 2026-12-23
 
 ### Added

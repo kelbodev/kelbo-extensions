@@ -4,12 +4,9 @@ const { test, before, after } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');
 const path = require('path');
-const kit = require('../../scripts/testkit3');
-// in Rust: Kelbo 3 con l'eseguibile compilato; senza Kelbo 3 i test si saltano
-if (kit.missing) { test('script', { skip: kit.missing }, () => {}); return; }
-const { startServer, tmpDir, mcpClient } = kit;
+const { startServer, tmpDir, mcpClient } = require('kelbo/testkit');
 
-const EXT = process.env.JS_BASELINE ? path.join(__dirname, '..') : kit.build(path.join(__dirname, '..'));
+const EXT = path.join(__dirname, '..');
 const WIN = process.platform === 'win32';
 // shell di default vista dall'estensione: $SHELL se bash, zsh, sh o fish, altrimenti bash (o sh)
 const USER_SHELL = (() => {
