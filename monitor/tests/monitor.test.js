@@ -3,9 +3,12 @@
 const { test, before, after } = require('node:test');
 const assert = require('node:assert/strict');
 const path = require('path');
-const { startServer, tmpDir, makeRepo, i18nProblems } = require('kelbo/testkit');
+const kit = require('../../scripts/testkit3');
+// in Rust: Kelbo 3 con l'eseguibile compilato; senza Kelbo 3 i test si saltano
+if (kit.missing) { test('monitor', { skip: kit.missing }, () => {}); return; }
+const { startServer, tmpDir, makeRepo, i18nProblems } = kit;
 
-const DIR = path.join(__dirname, '..');
+const DIR = process.env.JS_BASELINE ? path.join(__dirname, '..') : kit.build(path.join(__dirname, '..'));
 let srv;
 before(async () => {
   const repo = makeRepo(path.join(tmpDir(), 'app'), { scripts: { hello: 'node -e "console.log(\'ciao\')"' } });

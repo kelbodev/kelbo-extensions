@@ -5,8 +5,9 @@
   },
   "code": "monitor",
   "version": "1.1.1",
-  "kelbo": "^2.28.1",
-  "devdock": "^2.28.1",
+  "kelbo": ">=3",
+  "kelbo3": ">=3.0.0-alpha.5",
+  "devdock": ">=3",
   "description": {
     "it": "Output di più script npm e dell'estensione Script affiancati (1, 2, 3 colonne o 2×2), con riavvio, arresto e nuovo avvio; layout salvati con i loro script",
     "en": "Output of several npm scripts and scripts of the Scripts extension side by side (1, 2, 3 columns or 2×2), with restart, stop and run again; saved layouts with their scripts"
@@ -35,7 +36,8 @@
     }
   ],
   "backend": {
-    "module": "server.js",
+    "executable": "kelbo-monitor",
+    "module": "kelbo2.js",
     "routes": [
       {
         "method": "GET",

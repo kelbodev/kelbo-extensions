@@ -312,7 +312,8 @@
       },
       "icon": "columns-3",
       "version": "1.1.1",
-      "kelbo": "^2.28.1",
+      "kelbo": ">=3",
+      "kelbo3": ">=3.0.0-alpha.5",
       "kinds": [
         "component"
       ],
