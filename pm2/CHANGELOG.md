@@ -4,6 +4,8 @@ All notable changes to the `pm2` extension. The format follows [Keep a Changelog
 
 ## [Unreleased]
 
+## [2.0.0] - 2026-12-25
+
 ### Changed
 - **Kelbo 3 only.** The backend is rewritten in Rust (`src/main.rs`, executable `kelbo-pm2`, downloaded by Kelbo 3 from the release of the tag): same routes, answers (JSON key order included), errors, log stream, MCP tools and services for `ports` as 1.1.2, compared request by request with a fake `pm2` (list, every action and refusal, starting a project's npm script, logs with their limits). Kelbo 2 keeps installing 1.1.2.
 
