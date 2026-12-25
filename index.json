@@ -12,9 +12,8 @@
         "en": "Angular CLI generators of the Angular workspaces (component, service, guard… and those of Material, NgRx) with a form from their options and a preview of the files before they are written; ng add and ng update"
       },
       "icon": "shield-plus",
-      "version": "2.0.0",
-      "kelbo": ">=3",
-      "kelbo3": ">=3.0.0-alpha.5",
+      "version": "1.1.3",
+      "kelbo": "^2.31",
       "kinds": [
         "component"
       ],
@@ -51,9 +50,8 @@
         "en": "Color picker with an eyedropper, HEX/RGB/HSL/OKLCH formats to copy, WCAG contrast, 50–950 shades and harmonies, saved palettes and the colors used in a project's files"
       },
       "icon": "pipette",
-      "version": "2.0.0",
-      "kelbo": ">=3",
-      "kelbo3": ">=3.0.0-alpha.5",
+      "version": "1.1.0",
+      "kelbo": "^2.31",
       "kinds": [
         "component"
       ],
@@ -71,9 +69,8 @@
         "en": "Add-on of the Database section: entity-relationship diagram of a database (tables, keys, relations) with automatic layout, draggable tables and export to PDF, SVG and PNG"
       },
       "icon": "network",
-      "version": "2.0.0",
-      "kelbo": ">=3",
-      "kelbo3": ">=3.0.0-alpha.5",
+      "version": "1.2.0",
+      "kelbo": "^2.38",
       "kinds": [
         "addon"
       ],
@@ -91,13 +88,12 @@
         "en": "SQL Server"
       },
       "description": {
-        "it": "Motore Microsoft SQL Server per la sezione Database: schemi, query, dati, designer delle tabelle e migration (client SQL Server incluso, senza Node.js; autenticazione SQL)",
-        "en": "Microsoft SQL Server engine for the Database section: schemas, queries, data, table designer and migrations (SQL Server client built in, no Node.js; SQL authentication)"
+        "it": "Motore Microsoft SQL Server per la sezione Database: schemi, query, dati, designer delle tabelle e migration (driver mssql, autenticazione SQL)",
+        "en": "Microsoft SQL Server engine for the Database section: schemas, queries, data, table designer and migrations (mssql driver, SQL authentication)"
       },
       "icon": "database",
-      "version": "2.0.0",
-      "kelbo": ">=3",
-      "kelbo3": ">=3.0.0-alpha.5",
+      "version": "1.0.0",
+      "kelbo": "^2.30",
       "kinds": [
         "provider"
       ],
@@ -130,13 +126,12 @@
         "en": "PostgreSQL"
       },
       "description": {
-        "it": "Motore PostgreSQL per la sezione Database: schemi, query, dati, designer delle tabelle e migration (client PostgreSQL incluso, senza Node.js)",
-        "en": "PostgreSQL engine for the Database section: schemas, queries, data, table designer and migrations (PostgreSQL client built in, no Node.js)"
+        "it": "Motore PostgreSQL per la sezione Database: schemi, query, dati, designer delle tabelle e migration (driver pg)",
+        "en": "PostgreSQL engine for the Database section: schemas, queries, data, table designer and migrations (pg driver)"
       },
       "icon": "database",
-      "version": "2.0.0",
-      "kelbo": ">=3",
-      "kelbo3": ">=3.0.0-alpha.5",
+      "version": "1.0.0",
+      "kelbo": "^2.30",
       "kinds": [
         "provider"
       ],
@@ -150,13 +145,12 @@
         "en": "SQLite"
       },
       "description": {
-        "it": "Motore SQLite per la sezione Database: file .sqlite/.db del progetto, query, dati, designer delle tabelle (con la ricostruzione dove serve) e migration (SQLite incluso, senza Node.js)",
-        "en": "SQLite engine for the Database section: .sqlite/.db files of the project, queries, data, table designer (rebuilding the table where needed) and migrations (SQLite built in, no Node.js)"
+        "it": "Motore SQLite per la sezione Database: file .sqlite/.db del progetto, query, dati, designer delle tabelle (con la ricostruzione dove serve) e migration (node:sqlite di Node 22.13+)",
+        "en": "SQLite engine for the Database section: .sqlite/.db files of the project, queries, data, table designer (rebuilding the table where needed) and migrations (node:sqlite of Node 22.13+)"
       },
       "icon": "database",
-      "version": "2.0.0",
-      "kelbo": ">=3",
-      "kelbo3": ">=3.0.0-alpha.5",
+      "version": "1.0.0",
+      "kelbo": "^2.30",
       "kinds": [
         "provider"
       ],
@@ -194,9 +188,8 @@
         "en": "Text editor for the files of the projects: folders and files in the sidebar, several open files in tabs, built on CodeMirror 6: syntax highlighting (JavaScript, TypeScript, PHP, HTML, CSS, JSON, YAML, Markdown, SQL, shell and more), multiple cursors, folding, completion, undo per tab, problems from the project's ESLint, saving with Ctrl/⌘+S and a warning when the file changed on disk"
       },
       "icon": "file-code",
-      "version": "3.0.0",
-      "kelbo": ">=3",
-      "kelbo3": ">=3.0.0-alpha.5",
+      "version": "2.17.0",
+      "kelbo": "^2.31",
       "kinds": [
         "component",
         "addon"
@@ -220,9 +213,8 @@
         "en": "Pods of Kubernetes clusters with kubectl: live status, describe, logs, restarts and scale with confirmation, protected contexts, and port-forward as a tunnel of the Tunnels section"
       },
       "icon": "ship-wheel",
-      "version": "2.0.0",
-      "kelbo": ">=3",
-      "kelbo3": ">=3.0.0-alpha.5",
+      "version": "1.0.0",
+      "kelbo": "^2.34",
       "kinds": [
         "component",
         "provider"
@@ -298,9 +290,8 @@
         "en": "MongoDB client: connections with passwords in the vault, mongosh editor, documents as JSON or table, changes always confirmed, collections and indexes, JSON/CSV/script export"
       },
       "icon": "leaf",
-      "version": "2.0.0",
-      "kelbo": ">=3",
-      "kelbo3": ">=3.0.0-alpha.5",
+      "version": "1.6.0",
+      "kelbo": "^2.26",
       "kinds": [
         "component"
       ],
@@ -318,9 +309,8 @@
         "en": "Output of several npm scripts and scripts of the Scripts extension side by side (1, 2, 3 columns or 2×2), with restart, stop and run again; saved layouts with their scripts"
       },
       "icon": "columns-3",
-      "version": "2.0.0",
-      "kelbo": ">=3",
-      "kelbo3": ">=3.0.0-alpha.5",
+      "version": "1.1.1",
+      "kelbo": "^2.28.1",
       "kinds": [
         "component"
       ],
@@ -338,9 +328,8 @@
         "en": "To-dos and notes per project: lists of items to check and sticky notes, encrypted with the master password"
       },
       "icon": "notebook-pen",
-      "version": "2.0.0",
-      "kelbo": ">=3",
-      "kelbo3": ">=3.0.0-alpha.5",
+      "version": "1.7.1",
+      "kelbo": "^2.26",
       "kinds": [
         "component"
       ],
@@ -355,9 +344,8 @@
         "en": "PM2 processes: list, start/stop/restart/delete and streaming logs"
       },
       "icon": "server-cog",
-      "version": "2.0.0",
-      "kelbo": ">=3",
-      "kelbo3": ">=3.0.0-alpha.5",
+      "version": "1.1.2",
+      "kelbo": "^2.25",
       "kinds": [
         "component"
       ],
@@ -375,9 +363,8 @@
         "en": "Listening TCP ports with the process using them, linked to npm scripts, PM2 and tunnels; stop the process that holds a port"
       },
       "icon": "plug",
-      "version": "2.0.0",
-      "kelbo": ">=3",
-      "kelbo3": ">=3.0.0-alpha.5",
+      "version": "1.3.1",
+      "kelbo": "^2.26",
       "kinds": [
         "component"
       ],
@@ -395,9 +382,8 @@
         "en": "Scripts in the projects' bin, scripts, tools… folders (JavaScript, TypeScript, shell, fish, PowerShell) run as tracked processes, with their output in the bottom panel"
       },
       "icon": "scroll-text",
-      "version": "2.0.0",
-      "kelbo": ">=3",
-      "kelbo3": ">=3.0.0-alpha.5",
+      "version": "1.7.0",
+      "kelbo": "^2.26",
       "kinds": [
         "component"
       ],
@@ -437,9 +423,8 @@
         "en": "Integrated terminal: real shells (zsh, bash, fish, PowerShell) in the folder of a project, several sessions in tabs that stay open when the page is reloaded, theme colours"
       },
       "icon": "square-terminal",
-      "version": "2.0.0",
-      "kelbo": ">=3",
-      "kelbo3": ">=3.0.0-alpha.5",
+      "version": "1.2.0",
+      "kelbo": "^2.45",
       "kinds": [
         "component",
         "addon"
@@ -508,9 +493,8 @@
         "en": "JWT (decode, signature check, create), also from the tokens of the HTTP client's user types; Base64, URL, HTML, hex, Unicode, JSON encode and decode; MD5, SHA, HMAC hashes; UUIDs, random strings, timestamps"
       },
       "icon": "wrench",
-      "version": "2.0.0",
-      "kelbo": ">=3",
-      "kelbo3": ">=3.0.0-alpha.5",
+      "version": "1.5.0",
+      "kelbo": "^2.45",
       "kinds": [
         "component",
         "addon"
