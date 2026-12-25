@@ -2,7 +2,7 @@
 # scaricato da Kelbo 3 dalla release del tag), costruito con kelbo-ext-process di extensions-rs
 [workspace]
 resolver = "3"
-members = ["angular-cli", "color-picker", "db-diagram", "db-postgres", "db-sqlite", "editor", "kubectl", "mongo-client", "monitor", "notes", "pm2", "ports", "script", "terminal", "toolbox"]
+members = ["angular-cli", "color-picker", "db-diagram", "db-mssql", "db-postgres", "db-sqlite", "editor", "kubectl", "mongo-client", "monitor", "notes", "pm2", "ports", "script", "terminal", "toolbox"]
 
 [workspace.package]
 edition = "2024"

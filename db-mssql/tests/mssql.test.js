@@ -3,9 +3,13 @@
 const { test, before, after } = require('node:test');
 const assert = require('node:assert/strict');
 const path = require('path');
-const { startServer, i18nProblems } = require('kelbo/testkit');
+const kit = require('../../scripts/testkit3');
+// in Rust: Kelbo 3 con l'eseguibile compilato; senza Kelbo 3 i test si saltano
+if (kit.missing) { test('db-mssql', { skip: kit.missing }, () => {}); return; }
+const { startServer, i18nProblems } = kit;
 
 const DIR = path.join(__dirname, '..');
+const EXT = process.env.JS_BASELINE ? DIR : kit.build(DIR);
 const target = process.env.KELBO_TEST_MSSQL ? (([host, port, user, ...pw]) => ({ host, port: Number(port), user, password: pw.join(':') }))(process.env.KELBO_TEST_MSSQL.split(':')) : null;
 let srv;
 const api = (m, p, body) => srv.request(m, `${p.startsWith('/core') ? '/api' : '/api/ext/db-client'}${p}`, body !== undefined ? { body } : {});
@@ -17,7 +21,7 @@ async function confirmed(sql, extra = {}) {
 }
 
 before(async () => {
-  srv = await startServer({ projects: [] }, { install: [DIR] });
+  srv = await startServer({ projects: [] }, { install: [EXT] });
   if (!target) return;
   await api('POST', '/core/vault/init', { password: 'master-password-ms' });
   const conn = { type: 'mssql', host: target.host, port: target.port, user: target.user, password: target.password, options: { encrypt: true, trustServerCertificate: true } };
