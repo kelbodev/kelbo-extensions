@@ -4,6 +4,8 @@ All notable changes to the `notes` extension. The format follows [Keep a Changel
 
 ## [Unreleased]
 
+## [2.0.0] - 2026-12-25
+
 ### Changed
 - **Kelbo 3 only.** The backend is rewritten in Rust (`src/main.rs`, executable `kelbo-notes`, downloaded by Kelbo 3 from the release of the tag): same routes, answers (JSON key order included), errors, `notesBoards` section and encrypted boxes as 1.7.1, compared request by request; boards written by one version are read by the other. Kelbo 2 keeps installing 1.7.1. The page and the widget do not change.
 
