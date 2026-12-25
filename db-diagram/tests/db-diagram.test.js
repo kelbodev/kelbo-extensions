@@ -33,7 +33,7 @@ before(async () => {
     CREATE TABLE orders (id INTEGER PRIMARY KEY, customer_id INTEGER NOT NULL REFERENCES customers(id), total NUMERIC(10,2));
     CREATE VIEW v_orders AS SELECT o.id, c.email FROM orders o JOIN customers c ON c.id = o.customer_id;`);
   db.close();
-  srv = await startServer({ projects: [] }, { install: [path.join(EXT, '..', 'db-sqlite'), process.env.JS_BASELINE ? EXT : kit.build(EXT)] });
+  srv = await startServer({ projects: [] }, { install: [...[path.join(EXT, '..', 'db-sqlite'), EXT].map(d => (process.env.JS_BASELINE ? d : kit.build(d)))] });
   await api('POST', '/api/core/vault/init', { password: 'master-password-er' });
   const r = await api('POST', '/api/ext/db-client/connections', { id: 'shop', label: 'Shop', type: 'sqlite', file: path.join(dir, 'shop.sqlite') });
   assert.equal(r.status, 200, r.text);
