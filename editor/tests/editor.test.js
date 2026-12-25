@@ -6,9 +6,12 @@ const fs = require('fs');
 const path = require('path');
 const { pathToFileURL } = require('url');
 const { execFileSync } = require('child_process');
-const { startServer, tmpDir, i18nProblems } = require('kelbo/testkit');
+const kit = require('../../scripts/testkit3');
+// in Rust (3.x): Kelbo 3 con l'eseguibile compilato; senza Kelbo 3 i test si saltano
+if (kit.missing) { test('editor', { skip: kit.missing }, () => {}); return; }
+const { startServer, tmpDir, i18nProblems } = kit;
 
-const EXT = path.join(__dirname, '..');
+const EXT = process.env.JS_BASELINE ? path.join(__dirname, '..') : kit.build(path.join(__dirname, '..'));
 const WIN = process.platform === 'win32';
 let srv, dir, outside, repo;
 const g = (...args) => execFileSync('git', args, { cwd: repo, stdio: 'pipe' });

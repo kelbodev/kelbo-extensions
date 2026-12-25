@@ -190,7 +190,8 @@
       },
       "icon": "file-code",
       "version": "2.17.0",
-      "kelbo": "^2.31",
+      "kelbo": ">=3",
+      "kelbo3": ">=3.0.0-alpha.5",
       "kinds": [
         "component",
         "addon"

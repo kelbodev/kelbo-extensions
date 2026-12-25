@@ -5,9 +5,12 @@ const assert = require('node:assert/strict');
 const fs = require('fs');
 const path = require('path');
 const http = require('http');
-const { startServer, tmpDir, writeExtension } = require('kelbo/testkit');
+const kit = require('../../scripts/testkit3');
+// in Rust (3.x): Kelbo 3 con l'eseguibile compilato; senza Kelbo 3 i test si saltano
+if (kit.missing) { test('editor', { skip: kit.missing }, () => {}); return; }
+const { startServer, tmpDir, writeExtension } = kit;
 
-const EXT = path.join(__dirname, '..');
+const EXT = process.env.JS_BASELINE ? path.join(__dirname, '..') : kit.build(path.join(__dirname, '..'));
 const FAKE = path.join(__dirname, 'fixtures', 'fake-lsp.js');
 let srv, dir, other, exts;
 const api = (m, p, body) => srv.request(m, `/api/ext/editor${p}`, body !== undefined ? { body } : {});

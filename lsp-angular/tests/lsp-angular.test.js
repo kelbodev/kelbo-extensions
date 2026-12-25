@@ -5,10 +5,13 @@ const assert = require('node:assert/strict');
 const fs = require('fs');
 const path = require('path');
 const http = require('http');
-const { startServer, tmpDir } = require('kelbo/testkit');
+const kit = require('../../scripts/testkit3');
+// con l'editor, che è in Rust (Kelbo 3): senza Kelbo 3 i test si saltano
+if (kit.missing) { test('language server', { skip: kit.missing }, () => {}); return; }
+const { startServer, tmpDir } = kit;
 
 const EXT = path.join(__dirname, '..');
-const EDITOR = path.join(__dirname, '..', '..', 'editor');
+const EDITOR = kit.build(path.join(__dirname, '..', '..', 'editor'));
 const LSP_TS = path.join(__dirname, '..', '..', 'lsp-typescript');
 const MODULES = path.join(__dirname, '..', '..', 'node_modules');
 const NODE_OK = (([a, b]) => (a === 22 && b >= 22) || (a === 24 && b >= 15) || a >= 26)(process.versions.node.split('.').map(Number));
