@@ -4,6 +4,10 @@ All notable changes to the `db-sqlite` extension. The format follows [Keep a Cha
 
 ## [Unreleased]
 
+### Changed
+- **Kelbo 3 only.** The engine is rewritten in Rust (`src/engine.rs`, `src/sql.rs`, `src/ddl.rs`, executable `kelbo-db-sqlite`, downloaded by Kelbo 3 from the release of the tag) with SQLite built into the executable (rusqlite, SQLite 3.50), so Node.js is no longer needed. The engine is served to the Database section through the core as a `db-engine` provider; statement classification, schema statements, the table designer with its rebuilds, introspection, values (numbers bound as `REAL`, integers beyond 2^53 refused, binaries as hex), error messages and codes (`SQLITE_<extended code>`) and the options the file is opened with (foreign keys on, double-quoted strings refused, 5 s busy timeout) are those of 1.0.0 on `node:sqlite`, compared request by request through the Database section (connections, tests, tables, structure, rows with search, filters and sorting, about 60 queries, row changes, the designer with about 40 definitions and 25 migrations, exports). Needs Kelbo 3.0.0-alpha.5. Kelbo 2 keeps installing 1.0.0.
+- Differences: the engine's driver in the Database info is `{ "name": "SQLite", "version": "3.50.2" }` instead of `node:sqlite` with the Node.js version, and the connection test reports the bundled SQLite version; `VACUUM` (and other statements that need no statement in progress) right after a query cut by the row limit now works, where `node:sqlite` answered *cannot VACUUM - SQL statements in progress*; an export reads the file through a connection of its own, so the other requests do not wait for it.
+
 ## [1.0.0] - 2026-11-12
 
 ### Added

@@ -4,11 +4,13 @@ const assert = require('node:assert/strict');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { startServer, i18nProblems, dbClientTools } = require('kelbo/testkit');
-const createSqliteEngine = require('../engine');
+const kit = require('../../scripts/testkit3');
+// in Rust: Kelbo 3 con l'eseguibile compilato; senza Kelbo 3 i test si saltano
+if (kit.missing) { test('db-sqlite', { skip: kit.missing }, () => {}); return; }
+const { startServer, i18nProblems } = kit;
 
 const DIR = path.join(__dirname, '..');
-const engine = createSqliteEngine(dbClientTools());
+const EXT = process.env.JS_BASELINE ? DIR : kit.build(DIR);
 let srv, project;
 const api = (m, p, body) => srv.request(m, `${p.startsWith('/core') ? '/api' : '/api/ext/db-client'}${p}`, body !== undefined ? { body } : {});
 const run = (sql, extra = {}) => api('POST', '/connections/lite/query', { sql, ...extra });
@@ -30,20 +32,14 @@ before(async () => {
     INSERT INTO ordini (cliente, totale) VALUES (1, 10.5), (1, 3), (2, 7);
     CREATE VIEW vista AS SELECT * FROM clienti;`);
   db.close();
-  srv = await startServer({ projects: [{ id: 'app', label: 'App', path: project }] }, { install: [DIR] });
+  srv = await startServer({ projects: [{ id: 'app', label: 'App', path: project }] }, { install: [EXT] });
   await api('POST', '/core/vault/init', { password: 'master-password-lite' });
 });
 after(async () => { await srv?.stop(); fs.rmSync(project, { recursive: true, force: true }); });
 
 test('traduzioni', () => assert.deepEqual(i18nProblems(DIR), []));
 
-test('classificazione SQLite', () => {
-  const k = s => engine.sql.classify(s).kind;
-  for (const s of ['SELECT 1', 'PRAGMA table_info(t)', 'PRAGMA main.index_list("t")', 'EXPLAIN QUERY PLAN SELECT * FROM t', 'WITH a AS (SELECT 1) SELECT * FROM a', 'VALUES (1)']) assert.equal(k(s), 'read', s);
-  for (const s of ['PRAGMA journal_mode = WAL', 'PRAGMA foreign_keys = OFF', 'PRAGMA optimize', "ATTACH 'x.db' AS x", 'VACUUM', 'INSERT INTO t DEFAULT VALUES', 'REPLACE INTO t VALUES (1)', 'WITH a AS (SELECT 1) DELETE FROM t'])
-    assert.equal(k(s), 'write', s);
-  assert.equal(engine.sql.classify("SELECT load_extension('x')").reason, 'write_function');
-});
+// la classificazione delle istruzioni è nei test di src/sql.rs
 
 test('connessione a un file relativo al progetto: rifiuti, schemi, tabelle, query', async () => {
   let r = await api('POST', '/connections', { id: 'x', label: 'X', type: 'sqlite', file: 'data/app.sqlite' });

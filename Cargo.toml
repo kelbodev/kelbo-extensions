@@ -2,7 +2,7 @@
 # scaricato da Kelbo 3 dalla release del tag), costruito con kelbo-ext-process di extensions-rs
 [workspace]
 resolver = "3"
-members = ["angular-cli", "color-picker", "db-diagram", "editor", "kubectl", "mongo-client", "monitor", "notes", "pm2", "ports", "script", "terminal", "toolbox"]
+members = ["angular-cli", "color-picker", "db-diagram", "db-sqlite", "editor", "kubectl", "mongo-client", "monitor", "notes", "pm2", "ports", "script", "terminal", "toolbox"]
 
 [workspace.package]
 edition = "2024"
@@ -11,8 +11,9 @@ repository = "https://github.com/kelbodev/kelbo-extensions"
 
 [workspace.dependencies]
 # interfaccia con il core (kelbodev/extensions-rs, a un commit preciso)
-kelbo-ext = { git = "https://github.com/kelbodev/extensions-rs", rev = "875ce54f05cc5748d4cd935addb3f2f2fd71c9b0" }
-kelbo-ext-process = { git = "https://github.com/kelbodev/extensions-rs", rev = "875ce54f05cc5748d4cd935addb3f2f2fd71c9b0" }
+kelbo-ext = { git = "https://github.com/kelbodev/extensions-rs", rev = "f9faf6e73411132b009aea067ec80b9c8586ad86" }
+kelbo-ext-process = { git = "https://github.com/kelbodev/extensions-rs", rev = "f9faf6e73411132b009aea067ec80b9c8586ad86" }
+kelbo-ext-db-client = { git = "https://github.com/kelbodev/extensions-rs", rev = "f9faf6e73411132b009aea067ec80b9c8586ad86" }
 serde_json = { version = "1", features = ["preserve_order"] }
 
 [profile.release]

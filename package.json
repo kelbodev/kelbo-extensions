@@ -7,7 +7,6 @@
     "db-mssql",
     "db-oracle",
     "db-postgres",
-    "db-sqlite",
     "docker",
     "lsp-angular",
     "lsp-php",
