@@ -218,7 +218,8 @@
       },
       "icon": "ship-wheel",
       "version": "1.0.0",
-      "kelbo": "^2.34",
+      "kelbo": ">=3",
+      "kelbo3": ">=3.0.0-alpha.5",
       "kinds": [
         "component",
         "provider"

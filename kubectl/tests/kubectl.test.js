@@ -7,10 +7,13 @@ const assert = require('node:assert/strict');
 const fs = require('fs');
 const net = require('net');
 const path = require('path');
-const { startServer, tmpDir, mcpClient, i18nProblems, parseSse } = require('kelbo/testkit');
-const kube = require('../kube');
+const kit = require('../../scripts/testkit3');
+// in Rust: Kelbo 3 con l'eseguibile compilato; senza Kelbo 3 i test si saltano
+if (kit.missing) { test('kubectl', { skip: kit.missing }, () => {}); return; }
+const { startServer, tmpDir, mcpClient, i18nProblems, parseSse } = kit;
 
-const EXT = path.join(__dirname, '..');
+const DIR = path.join(__dirname, '..');
+const EXT = process.env.JS_BASELINE ? DIR : kit.build(DIR);
 let srv, mcp, logFile;
 const api = (m, p, body) => srv.request(m, `/api/ext/kubectl${p}`, body !== undefined ? { body } : {});
 const calls = () => fs.readFileSync(logFile, 'utf8').trim().split('\n').map(l => JSON.parse(l));
@@ -30,18 +33,10 @@ before(async () => {
 });
 after(async () => { await mcp?.close(); await srv?.stop(); });
 
-test('traduzioni', () => assert.deepEqual(i18nProblems(EXT), []));
+test('traduzioni', () => assert.deepEqual(i18nProblems(DIR), []));
 
-test('riassunto dei pod come kubectl get pods; deployment del pod; JSON concatenato del watch', () => {
-  const objs = [];
-  const feed = kube.jsonStreamParser(o => objs.push(o));
-  feed('{"type":"ADDED","object":{"a":"}{"}}\n{"ty'); feed('pe":"DELETED"}');
-  assert.deepEqual(objs, [{ type: 'ADDED', object: { a: '}{' } }, { type: 'DELETED' }]);
-  assert.throws(() => kube.checkName('Bad_Name'), e => e.key === 'name_invalid');
-  assert.throws(() => kube.checkContext('--kubeconfig=/x'), e => e.key === 'context_invalid');
-  assert.throws(() => kube.checkNamespace('-n'), e => e.key === 'namespace_invalid');
-  assert.deepEqual(kube.scope('arn:aws:eks:eu-west-1:1:cluster/prod', 'shop'), ['--context', 'arn:aws:eks:eu-west-1:1:cluster/prod', '-n', 'shop']);
-});
+// riassunto dei pod, deployment del pod, JSON concatenato del watch e controlli dei nomi:
+// test in Rust (src/kube.rs)
 
 test('context, protezione, namespace, pod e workload con --context e -n espliciti', async () => {
   let r = await api('GET', '/contexts');
@@ -116,6 +111,9 @@ test('trasporto Kubernetes port-forward nella sezione Tunnel', async () => {
   assert.deepEqual(f.port.options.map(o => o.value), [80]);
   // pod di un deployment: il deployment è ricordato; parametri non validi rifiutati
   assert.equal((await tn('POST', '/servers', { key: 'bad', label: 'B', port: 47001, transport: 'kubernetes', params: { context: 'kind-dev', namespace: 'shop', kind: 'pod', resource: 'x;y', port: 80 } })).json.code, 'kubectl.name_invalid');
+  // errore 502 del provider con il messaggio del catalogo di kubectl
+  r = await tn('POST', '/servers', { key: 'bad', label: 'B', port: 47001, transport: 'kubernetes', params: { context: 'nope', namespace: 'shop', kind: 'service', resource: 'api', port: 80 } });
+  assert.deepEqual([r.status, r.json.code, r.json.error.includes('nope')], [502, 'kubectl.context_unknown', true]);
   r = await tn('POST', '/servers', { key: 'k8s-api', label: 'API', port: 47002, transport: 'kubernetes', params: { context: 'kind-dev', namespace: 'shop', kind: 'pod', resource: 'api-7d4b9c-abcde', port: '8080' } });
   assert.equal(r.status, 200, r.text);
   assert.deepEqual(srv.readConfig().servers.find(s => s.key === 'k8s-api').params, { context: 'kind-dev', namespace: 'shop', kind: 'pod', resource: 'api-7d4b9c-abcde', port: 8080, owner: 'api' });
