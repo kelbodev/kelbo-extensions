@@ -1165,7 +1165,7 @@ dependencies = [
 [[package]]
 name = "kelbo-ext"
 version = "0.1.0"
-source = "git+https://github.com/kelbodev/extensions-rs?rev=f9faf6e73411132b009aea067ec80b9c8586ad86#f9faf6e73411132b009aea067ec80b9c8586ad86"
+source = "git+https://github.com/kelbodev/extensions-rs?rev=385390b11ec4a4f296b511a44ed57748c0cc43e9#385390b11ec4a4f296b511a44ed57748c0cc43e9"
 dependencies = [
  "getrandom 0.3.4",
  "libc",
@@ -1176,7 +1176,7 @@ dependencies = [
 [[package]]
 name = "kelbo-ext-db-client"
 version = "1.0.0"
-source = "git+https://github.com/kelbodev/extensions-rs?rev=f9faf6e73411132b009aea067ec80b9c8586ad86#f9faf6e73411132b009aea067ec80b9c8586ad86"
+source = "git+https://github.com/kelbodev/extensions-rs?rev=385390b11ec4a4f296b511a44ed57748c0cc43e9#385390b11ec4a4f296b511a44ed57748c0cc43e9"
 dependencies = [
  "getrandom 0.3.4",
  "kelbo-ext",
@@ -1189,7 +1189,7 @@ dependencies = [
 [[package]]
 name = "kelbo-ext-process"
 version = "0.1.0"
-source = "git+https://github.com/kelbodev/extensions-rs?rev=f9faf6e73411132b009aea067ec80b9c8586ad86#f9faf6e73411132b009aea067ec80b9c8586ad86"
+source = "git+https://github.com/kelbodev/extensions-rs?rev=385390b11ec4a4f296b511a44ed57748c0cc43e9#385390b11ec4a4f296b511a44ed57748c0cc43e9"
 dependencies = [
  "kelbo-ext",
  "serde_json",

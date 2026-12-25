@@ -11,9 +11,9 @@ repository = "https://github.com/kelbodev/kelbo-extensions"
 
 [workspace.dependencies]
 # interfaccia con il core (kelbodev/extensions-rs, a un commit preciso)
-kelbo-ext = { git = "https://github.com/kelbodev/extensions-rs", rev = "f9faf6e73411132b009aea067ec80b9c8586ad86" }
-kelbo-ext-process = { git = "https://github.com/kelbodev/extensions-rs", rev = "f9faf6e73411132b009aea067ec80b9c8586ad86" }
-kelbo-ext-db-client = { git = "https://github.com/kelbodev/extensions-rs", rev = "f9faf6e73411132b009aea067ec80b9c8586ad86" }
+kelbo-ext = { git = "https://github.com/kelbodev/extensions-rs", rev = "385390b11ec4a4f296b511a44ed57748c0cc43e9" }
+kelbo-ext-process = { git = "https://github.com/kelbodev/extensions-rs", rev = "385390b11ec4a4f296b511a44ed57748c0cc43e9" }
+kelbo-ext-db-client = { git = "https://github.com/kelbodev/extensions-rs", rev = "385390b11ec4a4f296b511a44ed57748c0cc43e9" }
 serde_json = { version = "1", features = ["preserve_order"] }
 
 [profile.release]
