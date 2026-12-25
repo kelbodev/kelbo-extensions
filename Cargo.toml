@@ -2,7 +2,7 @@
 # scaricato da Kelbo 3 dalla release del tag), costruito con kelbo-ext-process di extensions-rs
 [workspace]
 resolver = "3"
-members = ["toolbox"]
+members = ["notes", "toolbox"]
 
 [workspace.package]
 edition = "2024"

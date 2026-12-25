@@ -329,7 +329,8 @@
       },
       "icon": "notebook-pen",
       "version": "1.7.1",
-      "kelbo": "^2.26",
+      "kelbo": ">=3",
+      "kelbo3": ">=3.0.0-alpha.5",
       "kinds": [
         "component"
       ],

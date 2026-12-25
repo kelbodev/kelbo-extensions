@@ -66,6 +66,7 @@ checksum = "3bd1574e617a9a6c1f8f8181bd7e841e1f20e4277607ef28945765188d6284d4"
 [[package]]
 name = "kelbo-ext"
 version = "0.1.0"
+source = "git+https://github.com/kelbodev/extensions-rs?rev=1131ef684842797bd1fd002886346b8629d93371#1131ef684842797bd1fd002886346b8629d93371"
 dependencies = [
  "getrandom",
  "libc",
@@ -76,8 +77,18 @@ dependencies = [
 [[package]]
 name = "kelbo-ext-process"
 version = "0.1.0"
+source = "git+https://github.com/kelbodev/extensions-rs?rev=1131ef684842797bd1fd002886346b8629d93371#1131ef684842797bd1fd002886346b8629d93371"
 dependencies = [
  "kelbo-ext",
+ "serde_json",
+]
+
+[[package]]
+name = "kelbo-notes"
+version = "1.7.1"
+dependencies = [
+ "kelbo-ext",
+ "kelbo-ext-process",
  "serde_json",
 ]
 
