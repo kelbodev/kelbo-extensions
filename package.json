@@ -12,7 +12,6 @@
     "lsp-angular",
     "lsp-php",
     "lsp-typescript",
-    "mongo-client",
     "terminal"
   ],
   "scripts": {

@@ -3,9 +3,13 @@
 const { test, before, after } = require('node:test');
 const assert = require('node:assert/strict');
 const path = require('path');
-const { startServer, mcpClient, tmpDir } = require('kelbo/testkit');
+const kit = require('../../scripts/testkit3');
+// in Rust: Kelbo 3 con l'eseguibile compilato; senza Kelbo 3 i test si saltano
+if (kit.missing) { test('mongo-client api', { skip: kit.missing }, () => {}); return; }
+const { startServer, mcpClient, tmpDir, i18nProblems } = kit;
 
-const EXT = path.join(__dirname, '..');
+const DIR = path.join(__dirname, '..');
+const EXT = process.env.JS_BASELINE ? DIR : kit.build(DIR);
 let srv, mcp;
 before(async () => {
   srv = await startServer({ projects: [{ id: 'shop', label: 'Shop', path: tmpDir() }] }, { install: [EXT] });
@@ -202,3 +206,5 @@ test('import: connessioni di un altro Kelbo con un\'altra master password, ri-ci
     assert.deepEqual([r.json.imported, r.json.skipped], [0, 1]);
   } finally { await other.stop(); }
 });
+
+test('traduzioni complete e coerenti', () => assert.deepEqual(i18nProblems(DIR), []));
