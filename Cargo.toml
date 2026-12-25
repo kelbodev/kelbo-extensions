@@ -2,7 +2,7 @@
 # scaricato da Kelbo 3 dalla release del tag), costruito con kelbo-ext-process di extensions-rs
 [workspace]
 resolver = "3"
-members = ["color-picker", "editor", "monitor", "notes", "pm2", "ports", "script", "terminal", "toolbox"]
+members = ["color-picker", "db-diagram", "editor", "monitor", "notes", "pm2", "ports", "script", "terminal", "toolbox"]
 
 [workspace.package]
 edition = "2024"

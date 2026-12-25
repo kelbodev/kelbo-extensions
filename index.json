@@ -71,7 +71,8 @@
       },
       "icon": "network",
       "version": "1.2.0",
-      "kelbo": "^2.38",
+      "kelbo": ">=3",
+      "kelbo3": ">=3.0.0-alpha.5",
       "kinds": [
         "addon"
       ],
