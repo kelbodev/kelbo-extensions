@@ -4,6 +4,8 @@ All notable changes to the `editor` extension. The format follows [Keep a Change
 
 ## [Unreleased]
 
+## [3.0.0] - 2026-12-25
+
 ### Changed
 - **Kelbo 3 only.** The backend is rewritten in Rust (`src/`, executable `kelbo-editor`, downloaded by Kelbo 3 from the release of the tag): same routes, answers (JSON key order included), errors and translations as 2.17.0, compared request by request on a project with links, git (subfolder project, renames, deletions), CodeIgniter routes, a fake Prettier and ESLint and two fake language servers. Search and replace use an ECMAScript regular expression engine on UTF-16 text, so patterns, `$1`/`$<name>`/`` $` ``/`$'` references, columns and lengths work as in JavaScript; only the wording of an invalid expression's error differs (it is not V8's). Prettier and ESLint run with `node` from `KELBO_NODE` or the `PATH`. The language servers still come from the JavaScript provider extensions (`lsp-typescript`, `lsp-angular`, …), called through Kelbo 3. Kelbo 2 keeps installing 2.17.0.
 
