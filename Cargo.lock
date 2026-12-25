@@ -105,6 +105,16 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3bd1574e617a9a6c1f8f8181bd7e841e1f20e4277607ef28945765188d6284d4"
 
 [[package]]
+name = "kelbo-color-picker"
+version = "1.1.0"
+dependencies = [
+ "kelbo-ext",
+ "kelbo-ext-process",
+ "regex",
+ "serde_json",
+]
+
+[[package]]
 name = "kelbo-ext"
 version = "0.1.0"
 source = "git+https://github.com/kelbodev/extensions-rs?rev=f29c5d4ad53c86dd68d59d4f67493231f3421c8d#f29c5d4ad53c86dd68d59d4f67493231f3421c8d"
