@@ -4,6 +4,8 @@ All notable changes to the `monitor` extension. The format follows [Keep a Chang
 
 ## [Unreleased]
 
+## [2.0.0] - 2026-12-25
+
 ### Changed
 - **Kelbo 3 only.** The backend is rewritten in Rust (`src/main.rs`, executable `kelbo-monitor`, downloaded by Kelbo 3 from the release of the tag): same routes, answers (JSON key order included), errors and `monitorLayouts` section (rules, clean-up and import) as 1.1.1, compared request by request on every valid and invalid layout and import. Kelbo 2 keeps installing 1.1.1.
 
