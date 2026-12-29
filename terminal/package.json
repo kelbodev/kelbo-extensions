@@ -1,6 +1,6 @@
 {
   "name": "kelbo-ext-terminal",
-  "version": "1.3.0",
+  "version": "1.4.0",
   "private": true,
   "description": "Kelbo: terminale integrato con shell vere (pseudo-terminale) e xterm.js",
   "license": "Apache-2.0",
