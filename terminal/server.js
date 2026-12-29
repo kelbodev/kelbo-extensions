@@ -117,7 +117,31 @@ module.exports = function createTerminal(ctx) {
       return x;
     };
     if (typeof b.id !== 'string' || !/^[a-z0-9]{4,32}$/.test(b.id)) throw ctx.error(400, 'agent_name');
-    return { id: b.id, name, command, mention: tpl(b.mention, '@{path}'), mentionLines: tpl(b.mentionLines, '@{path}#{start}-{end}') };
+    const out = { id: b.id, name, command, mention: tpl(b.mention, '@{path}'), mentionLines: tpl(b.mentionLines, '@{path}#{start}-{end}') };
+    if (b.commands !== undefined && b.commands !== null) {
+      const c = checkCommands(b.commands);
+      if (!c) throw ctx.error(400, 'agent_commands', { name });
+      out.commands = c;
+    }
+    return out;
+  }
+  // comandi rapidi dell'agente (assenti: quelli predefiniti del suo tipo): { label, key } con un
+  // tasto dell'elenco o { label, text } con il testo da scrivere (una riga)
+  const MAX_COMMANDS = 30;
+  const COMMAND_KEYS = ['esc', 'shift-tab', 'tab', 'enter', 'ctrl-c', 'ctrl-d', 'ctrl-l', 'ctrl-o', 'ctrl-r', 'ctrl-t', 'ctrl-y', 'up', 'down'];
+  function checkCommands(v) {
+    if (!Array.isArray(v) || v.length > MAX_COMMANDS) return null;
+    const out = [];
+    for (const c of v) {
+      if (!c || typeof c !== 'object' || typeof c.label !== 'string') return null;
+      const label = c.label.trim();
+      if (!label || label.length > 40 || CTRL_RE.test(label)) return null;
+      const hasKey = typeof c.key === 'string', hasText = typeof c.text === 'string';
+      if (hasKey && !hasText && COMMAND_KEYS.includes(c.key)) out.push({ label, key: c.key });
+      else if (hasText && !hasKey && c.text && c.text.length <= 200 && !CTRL_RE.test(c.text)) out.push({ label, text: c.text });
+      else return null;
+    }
+    return out;
   }
   function checkAgents(list) {
     if (!Array.isArray(list) || list.length > MAX_AGENTS) throw ctx.error(400, 'agents_invalid');
